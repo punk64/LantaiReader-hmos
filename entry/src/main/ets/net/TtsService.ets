@@ -4,6 +4,7 @@ import { common } from '@kit.AbilityKit';
 import { AppCtx } from '../common/AppCtx';
 import { PrefKeys, Prefs } from '../model/Prefs';
 import { ttsSession } from './TtsSession';
+import { t } from '../common/I18n';
 
 const TAG: string = 'LantaiTts';
 
@@ -212,7 +213,7 @@ export class TtsService {
       return true;
     } catch (error) {
       hilog.error(0x0000, TAG, 'create engine failed %{public}s', (error as Error).message);
-      this.send('{"type":"err","msg":"引擎创建失败"}');
+      this.send(`{"type":"err","msg":"${t('引擎创建失败')}"}`);
       return false;
     }
   }
@@ -292,7 +293,7 @@ export class TtsService {
       this.eng.speak(this.items[i], params);
     } catch (error) {
       this.running = false;
-      this.send('{"type":"err","msg":"播报失败"}');
+      this.send(`{"type":"err","msg":"${t('播报失败')}"}`);
     }
   }
 
@@ -304,11 +305,11 @@ export class TtsService {
       const raw: Object = obj['items'];
       list = raw as string[];
       if (list === null || list === undefined || list.length === 0) {
-        this.send('{"type":"err","msg":"没有可朗读的文字"}');
+        this.send(`{"type":"err","msg":"${t('没有可朗读的文字')}"}`);
         return;
       }
     } catch (error) {
-      this.send('{"type":"err","msg":"朗读参数无效"}');
+      this.send(`{"type":"err","msg":"${t('朗读参数无效')}"}`);
       return;
     }
     const speed: number = this.clampNum(this.numOf(obj, 'speed', this.speed), 0.5, 2);
@@ -365,7 +366,7 @@ export class TtsService {
       this.speakAt(startAt);
       this.publish();
     } catch (error) {
-      this.send('{"type":"err","msg":"朗读参数无效"}');
+      this.send(`{"type":"err","msg":"${t('朗读参数无效')}"}`);
     }
   }
 
@@ -471,7 +472,7 @@ export class TtsService {
     try {
       this.eng.speak(text, params);
     } catch (error) {
-      this.send('{"type":"err","msg":"播报失败"}');
+      this.send(`{"type":"err","msg":"${t('播报失败')}"}`);
     }
   }
 

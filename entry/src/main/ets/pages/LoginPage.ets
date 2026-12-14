@@ -1,11 +1,12 @@
 import { connection } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { promptAction } from '@kit.ArkUI';
 import { C, R } from '../common/Theme';
 import { appStore } from '../model/AppStore';
 import { Prefs } from '../model/Prefs';
 import { ServerProfile, ServerProfiles } from '../model/ServerProfile';
 
-import { t, tf } from '../common/I18n';
+import { Lang, t, tf } from '../common/I18n';
 @Component
 export struct LoginPage {
   @StorageLink('uiTick') uiTick: number = 0;
@@ -93,6 +94,22 @@ export struct LoginPage {
     }
   }
 
+  private async pickLang(): Promise<void> {
+    try {
+      const result: promptAction.ActionMenuSuccessResponse = await promptAction.showActionMenu({
+        title: t('界面语言'),
+        buttons: [
+          { text: '简体中文', color: C.acc },
+          { text: 'English', color: C.acc },
+          { text: '日本語', color: C.acc }
+        ]
+      });
+      const codes: string[] = ['zh', 'en', 'ja'];
+      Lang.apply(codes[result.index] ?? 'zh');
+    } catch (error) {
+    }
+  }
+
   @Builder
   field(label: string, hint: string, value: string, secret: boolean, onChange: (text: string) => void) {
     Column() {
@@ -148,6 +165,21 @@ export struct LoginPage {
 
   build() {
     Column() {
+      Row() {
+        Text(Lang.label())
+          .fontSize(11)
+          .fontColor(C.tx3)
+          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .backgroundColor(C.bg2)
+          .borderRadius(8)
+          .border({ width: 1, color: C.line })
+          .onClick(() => {
+            this.pickLang();
+          })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.End)
+
       Blank()
 
       Column() {

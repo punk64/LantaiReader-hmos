@@ -2672,7 +2672,7 @@
       var vol = x.vol && !q;
       return '<div class="eb-toc-i lv' + Math.min(2, x.depth || 0) + (vol ? ' vol' : '') + (x.n === EB.ch ? ' on' : '') + '" data-n="' + x.n + '">' +
         '<span class="lv">' + (vol ? L.t('卷') : x.n) + '</span><span class="nm">' + esc(x.title) + '</span>' +
-        (x.chars ? '<span class="pg">' + (x.chars > 10000 ? (x.chars / 10000).toFixed(1) + L.t('万') : num(x.chars)) + '</span>' : '') +
+        (x.chars ? '<span class="pg">' + (x.chars > 10000 ? (L.lang() === 'en-US' ? Math.round(x.chars / 1000) + 'k' : (x.chars / 10000).toFixed(1) + L.t('万')) : num(x.chars)) + '</span>' : '') +
         '</div>';
     }).join('');
     [].slice.call(box.querySelectorAll('[data-n]')).forEach(function (n) {

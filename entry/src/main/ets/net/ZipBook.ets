@@ -1,7 +1,7 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { zlib } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
-import { t } from '../common/I18n';
+import { t, tf } from '../common/I18n';
 
 const ENTRY_LIMIT: number = 96 * 1024 * 1024;
 const DIRECTORY_LIMIT: number = 32 * 1024 * 1024;
@@ -195,7 +195,7 @@ export class ZipBook {
       }
     }
     if (target === undefined) {
-      throw new Error(`EPUB 内没有 ${name}`);
+      throw new Error(tf('EPUB 内没有 {0}', [name]));
     }
     const header: DataView = new DataView(await this.readRange(target.offset, 30));
     if (header.byteLength < 30 || header.getUint32(0, true) !== 0x04034b50) {

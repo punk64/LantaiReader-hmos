@@ -707,6 +707,12 @@ function build(): Map<string, string> {
   m.set('EPUB 条目解压失败', 'Failed to decompress EPUB entry');
   m.set('第 {0} / {1} 页', 'Page {0} of {1}');
   m.set('第 {0} 页加载失败', 'Page {0} failed to load');
+  m.set('EPUB 内没有 {0}', 'EPUB is missing {0}');
+  m.set('{0} 册 · {1}', '{0} vol. · {1}');
+  m.set('引擎创建失败', 'Speech engine could not be created');
+  m.set('播报失败', 'Playback failed');
+  m.set('没有可朗读的文字', 'No text to read aloud');
+  m.set('朗读参数无效', 'Invalid reading settings');
   return m;
 }
 

@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Lantai Reader for HarmonyOS"
+    },
+    {
+      "name": "entry_ability_desc",
+      "value": "Lantai Reader main entry"
+    },
+    {
+      "name": "app_label",
+      "value": "Lantai Reader"
+    }
+  ]
+}

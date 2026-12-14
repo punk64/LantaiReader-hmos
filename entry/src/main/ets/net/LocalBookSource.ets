@@ -536,7 +536,7 @@ export class LocalBookSource {
         continue;
       }
       const title: string | undefined = titles.get(href);
-      const fallback: string = `第 ${opened.chapters.length + 1} 节`;
+      const fallback: string = t(`第 ${opened.chapters.length + 1} 节`);
       opened.chapters.push({
         n: opened.chapters.length + 1,
         title: title !== undefined && title.length > 0 ? title : fallback,
@@ -689,7 +689,7 @@ export class LocalBookSource {
       return;
     }
     const n: number = opened.chapters.length + 1;
-    const label: string = title.length > 0 ? escapeHtml(title) : `第 ${n} 节`;
+    const label: string = title.length > 0 ? escapeHtml(title) : t(`第 ${n} 节`);
     opened.texts.push(`<div class="txt-body">${body}</div>`);
     opened.chapters.push({ n: n, title: title.length > 0 ? title : label, href: `txt:${n}`, chars: plainLength(body) });
   }
@@ -701,13 +701,13 @@ export class LocalBookSource {
     const document: pdfService.PdfDocument = new pdfService.PdfDocument();
     const result: pdfService.ParseResult = document.loadDocument(opened.path);
     if (result !== pdfService.ParseResult.PARSE_SUCCESS) {
-      throw new Error(`PDF 解析失败（${result as number}）`);
+      throw new Error(t(`PDF 解析失败（错误码 ${result as number}）`));
     }
     opened.doc = document;
     const total: number = document.getPageCount();
     for (let index: number = 0; index < total; index++) {
       const n: number = index + 1;
-      opened.chapters.push({ n: n, title: `第 ${n} 页`, href: `page:${n}`, chars: 0 });
+      opened.chapters.push({ n: n, title: t(`第 ${n} 页`), href: `page:${n}`, chars: 0 });
     }
   }
 

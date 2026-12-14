@@ -13,7 +13,7 @@ import { LocalStore } from '../net/LocalStore';
 import { LocalFiles } from '../net/LocalFiles';
 import { localBookSource } from '../net/LocalBookSource';
 
-import { t } from '../common/I18n';
+import { t, tf } from '../common/I18n';
 interface StepItem {
   index: string;
   title: string;
@@ -449,7 +449,7 @@ export struct ImportPage {
           GroupHead({
             title: t('已导入'),
             meta: this.books.length > 0
-              ? `${this.books.length} 册 · ${F.bytes(this.usedBytes())}`
+              ? tf('{0} 册 · {1}', [`${this.books.length}`, F.bytes(this.usedBytes())])
               : t('暂无'),
             action: this.books.length > 0 ? t('清理全部') : '',
             onAction: () => {
