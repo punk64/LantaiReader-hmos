@@ -83,6 +83,10 @@ export class TtsService {
     }
   }
 
+  private sendErr(msg: string): void {
+    this.send(`{"type":"err","msg":${JSON.stringify(msg)}}`);
+  }
+
   private publish(): void {
     AppStorage.setOrCreate('ttsBarIdx', this.cur < 0 ? 0 : this.cur);
     AppStorage.setOrCreate('ttsBarTotal', this.items.length);
@@ -213,7 +217,7 @@ export class TtsService {
       return true;
     } catch (error) {
       hilog.error(0x0000, TAG, 'create engine failed %{public}s', (error as Error).message);
-      this.send(`{"type":"err","msg":"${t('引擎创建失败')}"}`);
+      this.sendErr(t('引擎创建失败'));
       return false;
     }
   }
@@ -259,7 +263,7 @@ export class TtsService {
     hilog.error(0x0000, TAG, 'speak error %{public}d %{public}s', code, message);
     this.clearTimer();
     this.running = false;
-    this.send(`{"type":"err","msg":"${code}"}`);
+    this.sendErr(`${code}`);
     this.publish();
   }
 
@@ -293,7 +297,7 @@ export class TtsService {
       this.eng.speak(this.items[i], params);
     } catch (error) {
       this.running = false;
-      this.send(`{"type":"err","msg":"${t('播报失败')}"}`);
+      this.sendErr(t('播报失败'));
     }
   }
 
@@ -305,11 +309,11 @@ export class TtsService {
       const raw: Object = obj['items'];
       list = raw as string[];
       if (list === null || list === undefined || list.length === 0) {
-        this.send(`{"type":"err","msg":"${t('没有可朗读的文字')}"}`);
+        this.sendErr(t('没有可朗读的文字'));
         return;
       }
     } catch (error) {
-      this.send(`{"type":"err","msg":"${t('朗读参数无效')}"}`);
+      this.sendErr(t('朗读参数无效'));
       return;
     }
     const speed: number = this.clampNum(this.numOf(obj, 'speed', this.speed), 0.5, 2);
@@ -366,7 +370,7 @@ export class TtsService {
       this.speakAt(startAt);
       this.publish();
     } catch (error) {
-      this.send(`{"type":"err","msg":"${t('朗读参数无效')}"}`);
+      this.sendErr(t('朗读参数无效'));
     }
   }
 
@@ -472,7 +476,7 @@ export class TtsService {
     try {
       this.eng.speak(text, params);
     } catch (error) {
-      this.send(`{"type":"err","msg":"${t('播报失败')}"}`);
+      this.sendErr(t('播报失败'));
     }
   }
 
