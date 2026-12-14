@@ -144,10 +144,6 @@ export class ResourceProxy {
   }
 
   private async saveProgress(path: string, handler: webview.WebResourceHandler): Promise<void> {
-    if (this.hidden()) {
-      this.finish(handler, 204, 'text/plain', new ArrayBuffer(0));
-      return;
-    }
     const book: string = this.queryText(path, 'book');
     const chapter: number = this.queryInt(path, 'ch');
     const progression: number = Number(this.queryText(path, 'p'));
@@ -175,14 +171,14 @@ export class ResourceProxy {
     };
     const body: string = JSON.stringify(payload);
     if (!this.session.ready()) {
-      await progressOutbox.enqueue('PUT', `/api/v1/books/${book}/progression`, body);
+      await progressOutbox.enqueue('PUT', `/api/v1/books/${book}/progression`, body, this.hidden());
       this.onProgress(path);
       this.finish(handler, 200, 'application/json', this.encode('{}'));
       return;
     }
     try {
       const response: SessionResponse =
-        await this.session.verbs('PUT', `/api/v1/books/${book}/progression`, body);
+        await this.session.verbs('PUT', `/api/v1/books/${book}/progression`, body, this.hidden());
       this.onProgress(path);
       this.finish(handler, response.status, 'application/json', response.bytes);
     } catch (error) {

@@ -81,6 +81,7 @@ export class ReadingSession {
   private timer: number = -1;
   private online: boolean = true;
   private flushing: boolean = false;
+  private incognito: boolean = false;
 
   attach(session: LantaiSession): void {
     this.session = session;
@@ -102,10 +103,11 @@ export class ReadingSession {
   }
 
   async start(bookId: string, page: number, incognito: boolean): Promise<void> {
-    if (incognito || bookId.length === 0 || this.deviceId.length === 0) {
+    if (bookId.length === 0 || this.deviceId.length === 0) {
       return;
     }
     await this.stop();
+    this.incognito = incognito;
     const previous: ReadingRow | null = await this.recover(bookId);
     const now: number = Date.now();
     if (previous !== null) {
@@ -165,7 +167,7 @@ export class ReadingSession {
       const page: number = this.lastPage;
       this.hiddenAt = 0;
       await this.stop();
-      await this.start(bookId, page, false);
+      await this.start(bookId, page, this.incognito);
       return;
     }
     this.hiddenAt = 0;
@@ -197,7 +199,7 @@ export class ReadingSession {
       const body: StopBody = { bookId: bookId, deviceId: this.deviceId };
       try {
         const status: number = await session.sendJson('POST', '/api/lantai/v1/reading/stop',
-          JSON.stringify(body));
+          JSON.stringify(body), this.incognito);
         settled = (status >= 200 && status < 300) || missingBook(status);
       } catch (error) {
         settled = false;
@@ -463,7 +465,7 @@ export class ReadingSession {
       client: CLIENT
     };
     const id: string = this.clientId;
-    session.sendJson('POST', '/api/lantai/v1/reading/heartbeat', JSON.stringify(body))
+    session.sendJson('POST', '/api/lantai/v1/reading/heartbeat', JSON.stringify(body), this.incognito)
       .then((status: number) => {
         if (missingBook(status)) {
           this.discard(id);

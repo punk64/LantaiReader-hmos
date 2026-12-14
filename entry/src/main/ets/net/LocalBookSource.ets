@@ -73,6 +73,7 @@ interface LocalOutlineItem {
 
 interface LocalOutlineDto {
   outline: LocalOutlineItem[];
+  entries: LocalOutlineItem[];
 }
 
 function extensionOf(name: string): string {
@@ -413,7 +414,7 @@ export class LocalBookSource {
       const item: LocalChapter = opened.chapters[index];
       items.push({ n: item.n, title: item.title, depth: 0, chars: item.chars });
     }
-    const payload: LocalOutlineDto = { outline: items };
+    const payload: LocalOutlineDto = { outline: items, entries: items };
     return JSON.stringify(payload);
   }
 

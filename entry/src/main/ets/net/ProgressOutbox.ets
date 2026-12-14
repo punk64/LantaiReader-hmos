@@ -15,12 +15,12 @@ function emptyReport(): FlushReport {
 export class ProgressOutbox {
   private flushing: boolean = false;
 
-  async enqueue(method: string, path: string, body: string): Promise<void> {
+  async enqueue(method: string, path: string, body: string, incognito: boolean = false): Promise<void> {
     if (!offlineDb.ready()) {
       return;
     }
     try {
-      await offlineDb.queue(method, path, body.length > 4096 ? body.substring(0, 4096) : body);
+      await offlineDb.queue(method, path, body.length > 4096 ? body.substring(0, 4096) : body, incognito);
     } catch (error) {
     }
   }
@@ -43,7 +43,7 @@ export class ProgressOutbox {
         const row: OutboxRow = rows[index];
         let status: number = 0;
         try {
-          status = await session.sendJson(row.method, row.path, row.body);
+          status = await session.sendJson(row.method, row.path, row.body, row.incognito);
         } catch (error) {
           report.failed += 1;
           break;

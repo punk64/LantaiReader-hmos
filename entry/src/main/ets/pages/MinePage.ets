@@ -412,6 +412,16 @@ export struct MinePage {
     this.nav.pushPathByName(route, null);
   }
 
+  private openUrl(url: string): void {
+    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const want: Want = {
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: url
+    };
+    ctx.startAbility(want).catch(() => {});
+  }
+
   @Builder
   userCard() {
     Row({ space: 12 }) {
@@ -693,6 +703,12 @@ export struct MinePage {
           Column() {
             NavRow({ glyph: 'info', title: t('关于兰台阅读'), sub: t('版本信息与分发说明'), right: this.version, onTap: () => {
               this.about.open();
+            } })
+            NavRow({ glyph: 'ext', title: t('客户端 Release'), sub: UpdateChecker.clientReleases, onTap: () => {
+              this.openUrl(UpdateChecker.clientReleases);
+            } })
+            NavRow({ glyph: 'server', title: t('服务端 Release'), sub: UpdateChecker.serverReleases, onTap: () => {
+              this.openUrl(UpdateChecker.serverReleases);
             } })
             if (!appStore.offline) {
               NavRow({

@@ -479,12 +479,12 @@ export class LantaiApi {
     return response.bytes;
   }
 
-  async savePage(bookId: string, page: number): Promise<void> {
+  async savePage(bookId: string, page: number, incognito: boolean = false): Promise<void> {
     if (page <= 0) {
       return;
     }
     const status: number = await this.session.sendJson(
-      'PATCH', `/api/v1/books/${bookId}/read-progress`, JSON.stringify({ page: page }));
+      'PATCH', `/api/v1/books/${bookId}/read-progress`, JSON.stringify({ page: page }), incognito);
     if (status >= 400) {
       throw new ApiError(status, t(`记录进度 HTTP ${status}`));
     }

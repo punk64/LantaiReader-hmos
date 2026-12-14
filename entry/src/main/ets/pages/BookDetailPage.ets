@@ -26,6 +26,11 @@ import { promptAction } from '@kit.ArkUI';
 import { downloader } from '../net/OfflineDownloader';
 import { offlineCache } from '../net/OfflineCache';
 import { offlineDb, OfflineBookRow } from '../data/OfflineDb';
+import { localBookSource } from '../net/LocalBookSource';
+import { LocalMeta, localKindOf } from '../net/LocalMeta';
+import { ArchiveBook, ComicArchive, comicArchive } from '../net/ComicArchive';
+import { LocalLibrary } from '../net/LocalLibrary';
+import { J } from '../common/Json';
 
 import { t, tf } from '../common/I18n';
 function emptyStats(): ReadingStats {
@@ -453,6 +458,7 @@ export struct BookDetailPage {
   @State coverOpen: boolean = false;
   @State wanted: boolean = false;
   @State cached: boolean = false;
+  @State localKind: string = '';
   private sizeDialog: CustomDialogController = new CustomDialogController({
     builder: TocSizeDialog({ value: '', onOk: (value: number) => {} }),
     autoCancel: true,
@@ -495,6 +501,10 @@ export struct BookDetailPage {
       this.error = t('未选择书籍');
       return;
     }
+    if (this.book.id.startsWith('local:')) {
+      await this.loadLocal(this.book.id);
+      return;
+    }
     if (appStore.offline) {
       this.cached = true;
       this.loading = false;
@@ -517,6 +527,134 @@ export struct BookDetailPage {
         ? t('这本书已在兰台移除，本机副本与进度会同步丢弃')
         : (error as Error).message;
     }
+  }
+
+  private async loadLocal(id: string): Promise<void> {
+    const meta: LocalMeta | null = localBookSource.metaOf(id);
+    if (meta === null) {
+      this.loading = false;
+      this.error = t('这本书还没有完成解析');
+      return;
+    }
+    this.book = this.localAsBook(meta);
+    this.localKind = meta.kind.length > 0 ? meta.kind : localKindOf(meta.name);
+    this.tocMode = this.localKind === 'epub' ? 'list' : 'grid';
+    this.cached = true;
+    this.loading = false;
+    this.error = '';
+    if (this.localKind === 'comic') {
+      this.fillPages(meta.pages);
+      return;
+    }
+    try {
+      const raw: string = await localBookSource.outline(id);
+      const payload: Record<string, Object> = J.parse(raw);
+      const rows: Object[] = J.list(payload, 'outline');
+      const items: ChapterItem[] = [];
+      for (let index: number = 0; index < rows.length; index++) {
+        const row: Record<string, Object> = rows[index] as Record<string, Object>;
+        items.push({
+          n: J.num(row, 'n'),
+          title: J.str(row, 'title'),
+          depth: 0,
+          chars: J.num(row, 'chars')
+        });
+      }
+      this.chapters = items;
+      this.chapterTotal = items.length;
+    } catch (error) {
+      this.chapters = [];
+      this.chapterTotal = 0;
+    }
+  }
+
+  private fillPages(total: number): void {
+    const items: ChapterItem[] = [];
+    for (let index: number = 1; index <= total; index++) {
+      items.push({ n: index, title: t(`第 ${index} 页`), depth: 0, chars: 0 });
+    }
+    this.chapters = items;
+    this.chapterTotal = items.length;
+  }
+
+  private localAsBook(meta: LocalMeta): BookItem {
+    const book: BookItem = emptyBook();
+    book.id = meta.id;
+    book.title = meta.title.length > 0 ? meta.title : meta.name;
+    book.seriesTitle = meta.series;
+    book.profile = meta.profile;
+    book.pages = meta.pages;
+    book.sizeBytes = meta.sizeBytes;
+    book.size = meta.sizeBytes > 0 ? F.bytes(meta.sizeBytes) : '';
+    book.authors = meta.author;
+    book.publisher = meta.publisher;
+    book.releaseDate = meta.date;
+    book.fileName = meta.name;
+    book.filePath = meta.uri;
+    book.readPage = meta.chapter;
+    if (meta.pages > 0 && meta.chapter >= meta.pages) {
+      book.readCompleted = true;
+      book.readState = 'READ';
+    } else if (meta.chapter > 0) {
+      book.readState = 'IN_PROGRESS';
+    } else {
+      book.readState = 'UNREAD';
+    }
+    return book;
+  }
+
+  private isLocal(): boolean {
+    return this.book.id.startsWith('local:');
+  }
+
+  private isReaderBook(): boolean {
+    if (this.isLocal()) {
+      return this.localKind !== 'comic';
+    }
+    return isEbook(this.book.profile);
+  }
+
+  private hasToc(): boolean {
+    if (this.isLocal()) {
+      return this.localKind === 'epub';
+    }
+    return isEbook(this.book.profile);
+  }
+
+  private async enterLocal(target: number, incognito: boolean): Promise<void> {
+    const meta: LocalMeta | null = localBookSource.metaOf(this.book.id);
+    if (meta === null) {
+      promptAction.showToast({ message: t('这本书还没有完成解析') });
+      return;
+    }
+    if (appStore.localMissing.includes(meta.id)) {
+      promptAction.showToast({ message: t('文件已缺失，请重新导入') });
+      return;
+    }
+    if (ComicArchive.isReadable(meta.name)) {
+      try {
+        const opened: ArchiveBook = await comicArchive.open(LocalLibrary.toPath(meta.uri), meta.name,
+          meta.sizeBytes);
+        appStore.localArchive = opened;
+        appStore.localArchiveId = meta.id;
+        appStore.localArchivePage = target;
+        appStore.readerIncognito = incognito;
+        this.nav.pushPathByName('comic', null);
+      } catch (error) {
+        promptAction.showToast({ message: t(`打开失败：${(error as Error).message}`) });
+      }
+      return;
+    }
+    const blocked: string = await localBookSource.preflight(meta.id);
+    if (blocked.length > 0) {
+      promptAction.showToast({ message: t(blocked) });
+      return;
+    }
+    appStore.readerBookId = meta.id;
+    appStore.readerTitle = meta.title.length > 0 ? meta.title : meta.name;
+    appStore.readerChapter = Math.max(1, target);
+    appStore.readerIncognito = incognito;
+    this.nav.pushPathByName('reader', null);
   }
 
   private async loadSide(id: string): Promise<void> {
@@ -614,11 +752,21 @@ export struct BookDetailPage {
   }
 
   private openReader(): void {
+    if (this.isLocal()) {
+      this.enterLocal(Math.max(1, this.page()), false).catch(() => {
+      });
+      return;
+    }
     appStore.readerIncognito = false;
     this.enterReader();
   }
 
   private openReaderHidden(): void {
+    if (this.isLocal()) {
+      this.enterLocal(Math.max(1, this.page()), true).catch(() => {
+      });
+      return;
+    }
     appStore.readerIncognito = true;
     this.enterReader();
   }
@@ -643,7 +791,7 @@ export struct BookDetailPage {
     appStore.readerBookId = this.book.id;
     appStore.readerTitle = this.book.title;
     appStore.readerChapter = Math.max(1, this.page());
-    if (!isEbook(this.book.profile)) {
+    if (!this.isReaderBook()) {
       this.nav.pushPathByName('comic', null);
       return;
     }
@@ -651,6 +799,11 @@ export struct BookDetailPage {
   }
 
   private openChapter(target: number): void {
+    if (this.isLocal()) {
+      this.enterLocal(target, false).catch(() => {
+      });
+      return;
+    }
     appStore.readerIncognito = false;
     appStore.readerBookId = this.book.id;
     appStore.readerTitle = this.book.title;
@@ -682,7 +835,7 @@ export struct BookDetailPage {
 
   private pagesLabel(): string {
     const pages: string = this.book.pages > 0 ? t(`${this.book.pages} 页`) : '—';
-    if (isEbook(this.book.profile) && this.chapterTotal > 0) {
+    if (this.hasToc() && this.chapterTotal > 0) {
       return t(`${pages} / ${this.chapterTotal} 章`);
     }
     return pages;
@@ -690,7 +843,7 @@ export struct BookDetailPage {
 
   private progressLine(): string {
     const pages: string = this.book.pages > 0 ? t(`${this.book.pages} 页`) : '';
-    if (isEbook(this.book.profile) && this.chapterTotal > 0) {
+    if (this.hasToc() && this.chapterTotal > 0) {
       return tf('{0} · {1} · {2} 章', [this.readStateLabel(), pages, `${this.chapterTotal}`]);
     }
     if (this.book.readDate.length > 0) {
@@ -908,7 +1061,7 @@ export struct BookDetailPage {
         .width('100%')
 
         Row({ space: 9 }) {
-          InfoCell({ label: isEbook(this.book.profile) ? t('页数 / 章节') : t('页数'), value: this.pagesLabel() })
+          InfoCell({ label: this.hasToc() ? t('页数 / 章节') : t('页数'), value: this.pagesLabel() })
           InfoCell({ label: t('出版'), value: F.day(this.book.releaseDate) })
         }
         .width('100%')
@@ -924,7 +1077,7 @@ export struct BookDetailPage {
               this.showInfo = !this.showInfo;
             }
           })
-          if (!appStore.offline) {
+          if (!appStore.offline && !this.isLocal()) {
             ChipOp({
               glyph: 'readlist',
               label: this.listLabel(),
@@ -1012,7 +1165,7 @@ export struct BookDetailPage {
       }
       .width('100%')
 
-      if (!appStore.offline) {
+      if (!appStore.offline && !this.isLocal()) {
       Row({ space: 6 }) {
         ActCell({
           glyph: 'check',
@@ -1122,7 +1275,7 @@ export struct BookDetailPage {
   @Builder
   tocSection() {
     Row({ space: 8 }) {
-      Text(isEbook(this.book.profile) ? t('章节列表') : t('页'))
+      Text(this.hasToc() ? t('章节列表') : t('页'))
         .fontSize(16)
         .fontFamily(FT.disp)
         .letterSpacing(1)
@@ -1132,7 +1285,7 @@ export struct BookDetailPage {
         .fontFamily(FT.mono)
         .fontColor(C.tx4)
       Blank()
-      if (isEbook(this.book.profile)) {
+      if (this.hasToc()) {
         Row({ space: 4 }) {
           Row() {
             GlyphIcon({
@@ -1208,7 +1361,7 @@ export struct BookDetailPage {
           ForEach(this.shownChapters(), (item: ChapterItem) => {
             TocRow({
               title: item.title,
-              meta: isEbook(this.book.profile) ? charsLabel(item.chars) : '',
+              meta: this.hasToc() ? charsLabel(item.chars) : '',
               current: item.n === this.page(),
               onTap: () => {
                 this.openChapter(item.n);
@@ -1423,7 +1576,7 @@ export struct BookDetailPage {
                 this.fullInfo()
               }
               this.dock()
-              if (!appStore.offline) {
+              if (!appStore.offline || this.isLocal()) {
                 this.statCard()
                 this.tocSection()
               }

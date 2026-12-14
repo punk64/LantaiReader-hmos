@@ -12,10 +12,10 @@ export class NativeBridge {
   private reportSink: ReportSink;
   private postSink: PostSink;
   private exitSink: ExitSink;
-  private hidden: boolean;
+  private hidden: () => boolean;
 
   constructor(session: LantaiSession, reportSink: ReportSink, postSink: PostSink, exitSink: ExitSink,
-    hidden: boolean) {
+    hidden: () => boolean) {
     this.session = session;
     this.reportSink = reportSink;
     this.postSink = postSink;
@@ -72,24 +72,21 @@ export class NativeBridge {
   }
 
   post(method: string, path: string, body: string): void {
-    if (this.hidden) {
-      this.postSink(method, path, true, 204);
-      return;
-    }
+    const incognito: boolean = this.hidden();
     if (NativeBridge.isLocal(path, body)) {
       NativeBridge.keepLocal(path, body);
       this.postSink(method, path, true, 204);
       return;
     }
-    this.session.sendJson(method, path, body)
+    this.session.sendJson(method, path, body, incognito)
       .then((status: number) => {
         if (status >= 500) {
-          progressOutbox.enqueue(method, path, body);
+          progressOutbox.enqueue(method, path, body, incognito);
         }
         this.postSink(method, path, status >= 200 && status < 300, status);
       })
       .catch((error: Error) => {
-        progressOutbox.enqueue(method, path, body);
+        progressOutbox.enqueue(method, path, body, incognito);
         this.postSink(method, path, false, 0);
       });
   }

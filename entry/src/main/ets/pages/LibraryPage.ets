@@ -1398,19 +1398,19 @@ export struct LibraryPage {
   }
 
   private openAny(book: BookItem): void {
-    if (!book.id.startsWith('local:')) {
-      this.openDetail(book);
+    if (book.id.startsWith('local:')) {
+      const meta: LocalMeta | null = this.metaOf(book.id);
+      if (meta === null) {
+        return;
+      }
+      if (appStore.localMissing.includes(meta.id)) {
+        promptAction.showToast({ message: t('文件已缺失，请重新导入') });
+        return;
+      }
+      this.openDetail(this.localAsBook(meta));
       return;
     }
-    const meta: LocalMeta | null = this.metaOf(book.id);
-    if (meta === null) {
-      return;
-    }
-    if (appStore.localMissing.includes(meta.id)) {
-      promptAction.showToast({ message: t('文件已缺失，请重新导入') });
-      return;
-    }
-    this.openLocal({ name: meta.name, uri: meta.uri, size: meta.sizeBytes });
+    this.openDetail(book);
   }
 
   private activeFilters(): boolean {

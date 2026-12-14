@@ -114,7 +114,7 @@ export class ReaderWeb {
             hook();
           }
         },
-        false);
+        () => appStore.readerIncognito);
     }
     return this.bridge;
   }
@@ -133,7 +133,7 @@ export class ReaderWeb {
   }
 
   private static noteProgress(path: string): void {
-    if (appStore.readerIncognito || path.indexOf('/read-progress') < 0) {
+    if (path.indexOf('/read-progress') < 0) {
       return;
     }
     const book: string = ReaderWeb.param(path, 'book');

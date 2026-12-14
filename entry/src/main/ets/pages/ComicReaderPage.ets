@@ -129,9 +129,6 @@ export struct ComicReaderPage {
   }
 
   private markLocal(): void {
-    if (this.incognito) {
-      return;
-    }
     if (this.localId.length > 0) {
       ProgressMarks.put(this.localId, this.page, this.total);
       return;
@@ -157,11 +154,11 @@ export struct ComicReaderPage {
   }
 
   private flushProgress(): void {
-    if (this.incognito || this.bookId.length === 0 || this.page <= 0) {
+    if (this.bookId.length === 0 || this.page <= 0) {
       return;
     }
     this.progressAt = Date.now();
-    appStore.api.savePage(this.bookId, this.page).catch(() => {
+    appStore.api.savePage(this.bookId, this.page, this.incognito).catch(() => {
     });
     ProgressMarks.flush();
   }
@@ -205,7 +202,7 @@ export struct ComicReaderPage {
   }
 
   private pushProgress(): void {
-    if (this.incognito || this.bookId.length === 0) {
+    if (this.bookId.length === 0) {
       return;
     }
     const now: number = Date.now();
@@ -213,7 +210,7 @@ export struct ComicReaderPage {
       return;
     }
     this.progressAt = now;
-    appStore.api.savePage(this.bookId, this.page).catch(() => {
+    appStore.api.savePage(this.bookId, this.page, this.incognito).catch(() => {
     });
   }
 

@@ -81,27 +81,29 @@ export class LantaiSession {
   }
 
   async fetch(path: string, accept: string = '*/*', maxLimit: number = 0,
-    readTimeout: number = 20000): Promise<SessionResponse> {
+    readTimeout: number = 20000, incognito: boolean = false): Promise<SessionResponse> {
     if (!this.ready()) {
       throw new Error(t('尚未登录'));
     }
     const raw: RawResponse = await this.send(this.origin, http.RequestMethod.GET, path, {
       'Cookie': this.cookie,
       'Accept': accept
-    }, null, maxLimit, readTimeout);
+    }, null, maxLimit, readTimeout, incognito);
     return { status: raw.status, contentType: raw.contentType, bytes: raw.bytes };
   }
 
-  async request(method: http.RequestMethod, path: string, body: string | null): Promise<SessionResponse> {
+  async request(method: http.RequestMethod, path: string, body: string | null,
+    incognito: boolean = false): Promise<SessionResponse> {
     if (!this.ready()) {
       throw new Error(t('尚未登录'));
     }
     const headers: Record<string, string> = { 'Cookie': this.cookie, 'Accept': 'application/json' };
-    const raw: RawResponse = await this.send(this.origin, method, path, headers, body);
+    const raw: RawResponse = await this.send(this.origin, method, path, headers, body, 0, 20000, incognito);
     return { status: raw.status, contentType: raw.contentType, bytes: raw.bytes };
   }
 
-  async verbs(method: string, path: string, body: string | null): Promise<SessionResponse> {
+  async verbs(method: string, path: string, body: string | null,
+    incognito: boolean = false): Promise<SessionResponse> {
     const upper: string = method.toUpperCase();
     let verb: http.RequestMethod = http.RequestMethod.GET;
     if (upper === 'POST') {
@@ -113,7 +115,7 @@ export class LantaiSession {
     } else if (upper === 'DELETE') {
       verb = http.RequestMethod.DELETE;
     }
-    return this.request(verb, path, body);
+    return this.request(verb, path, body, incognito);
   }
 
   async postJson(path: string, body: string): Promise<SessionResponse> {
@@ -129,7 +131,8 @@ export class LantaiSession {
     this.origin = origin;
   }
 
-  async sendJson(method: string, path: string, body: string | null): Promise<number> {
+  async sendJson(method: string, path: string, body: string | null,
+    incognito: boolean = false): Promise<number> {
     if (!this.ready()) {
       throw new Error(t('尚未登录'));
     }
@@ -149,7 +152,7 @@ export class LantaiSession {
     const raw: RawResponse = await this.send(this.origin, verb, target, {
       'Cookie': this.cookie,
       'Accept': 'application/json'
-    }, payload);
+    }, payload, 0, 20000, incognito);
     return raw.status;
   }
 
@@ -175,7 +178,10 @@ export class LantaiSession {
 
   private async send(origin: string, method: http.RequestMethod, path: string,
     headers: Record<string, string>, body: string | null, maxLimit: number = 0,
-    readTimeout: number = 20000): Promise<RawResponse> {
+    readTimeout: number = 20000, incognito: boolean = false): Promise<RawResponse> {
+    if (incognito) {
+      headers['X-Lantai-Incognito'] = '1';
+    }
     try {
       return await this.sendOnce(origin, method, path, headers, body, 0, maxLimit, readTimeout);
     } catch (error) {

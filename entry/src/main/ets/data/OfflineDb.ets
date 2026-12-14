@@ -37,6 +37,7 @@ const CREATE_OUTBOX: string = `CREATE TABLE IF NOT EXISTS PROGRESS_OUTBOX (
   method TEXT,
   path TEXT,
   body TEXT,
+  incognito INTEGER DEFAULT 0,
   at INTEGER
 )`;
 
@@ -125,6 +126,7 @@ export interface OutboxRow {
   method: string;
   path: string;
   body: string;
+  incognito: boolean;
   at: number;
 }
 
@@ -192,6 +194,7 @@ export class OfflineDb {
       return;
     }
     await this.addLocalColumns();
+    await this.addOutboxColumns();
     const owner: string = this.server.replace(/'/g, "''");
     const job: string[] = await this.columnsOf('JOB');
     const book: string[] = await this.columnsOf('OFFLINE_BOOK');
@@ -241,6 +244,22 @@ export class OfflineDb {
       }
       if (!columns.includes('progress')) {
         await this.store.executeSql('ALTER TABLE LOCAL_BOOK ADD COLUMN progress REAL DEFAULT 0');
+      }
+    } catch (error) {
+    }
+  }
+
+  private async addOutboxColumns(): Promise<void> {
+    if (this.store === null) {
+      return;
+    }
+    const columns: string[] = await this.columnsOf('PROGRESS_OUTBOX');
+    if (columns.length === 0) {
+      return;
+    }
+    try {
+      if (!columns.includes('incognito')) {
+        await this.store.executeSql('ALTER TABLE PROGRESS_OUTBOX ADD COLUMN incognito INTEGER DEFAULT 0');
       }
     } catch (error) {
     }
@@ -380,7 +399,7 @@ export class OfflineDb {
     await this.store.delete(predicates);
   }
 
-  async queue(method: string, path: string, body: string): Promise<void> {
+  async queue(method: string, path: string, body: string, incognito: boolean = false): Promise<void> {
     if (this.store === null) {
       return;
     }
@@ -389,6 +408,7 @@ export class OfflineDb {
       'method': method,
       'path': path,
       'body': body,
+      'incognito': incognito ? 1 : 0,
       'at': Date.now()
     };
     await this.store.insert('PROGRESS_OUTBOX', values);
@@ -410,6 +430,7 @@ export class OfflineDb {
         method: text(result.getValue(result.getColumnIndex('method'))),
         path: text(result.getValue(result.getColumnIndex('path'))),
         body: text(result.getValue(result.getColumnIndex('body'))),
+        incognito: count(result.getValue(result.getColumnIndex('incognito'))) === 1,
         at: count(result.getValue(result.getColumnIndex('at')))
       });
     }
@@ -441,6 +462,7 @@ export class OfflineDb {
         method: text(result.getValue(result.getColumnIndex('method'))),
         path: text(result.getValue(result.getColumnIndex('path'))),
         body: text(result.getValue(result.getColumnIndex('body'))),
+        incognito: count(result.getValue(result.getColumnIndex('incognito'))) === 1,
         at: count(result.getValue(result.getColumnIndex('at')))
       });
     }

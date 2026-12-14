@@ -515,6 +515,8 @@ function build(): Map<string, string> {
   m.set('深色与浅色，与网页版一致', 'Dark and light, matching the web UI');
   m.set('简体中文与 English', 'Simplified Chinese and English');
   m.set('检查更新', 'Check for updates');
+  m.set('客户端 Release', 'Client Release');
+  m.set('服务端 Release', 'Server Release');
   m.set('读取 Git 仓库的最新 release', 'Reads the latest release from the Git repository');
   m.set('更新源', 'Update source');
   m.set('检查中…', 'Checking…');

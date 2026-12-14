@@ -12,6 +12,8 @@ export class UpdateResult {
 
 export class UpdateChecker {
   static readonly fallback: string = 'punk64/LantaiReader-hmos';
+  static readonly clientReleases: string = 'https://github.com/punk64/LantaiReader-hmos/releases';
+  static readonly serverReleases: string = 'https://github.com/punk64/Lantai/releases';
 
   static source(): string {
     const saved: string = Prefs.read(PrefKeys.repo).trim();
