@@ -81,7 +81,7 @@ export class LantaiSession {
   }
 
   async fetch(path: string, accept: string = '*/*', maxLimit: number = 0,
-    readTimeout: number = 20000, incognito: boolean = false): Promise<SessionResponse> {
+    readTimeout: number = 10000, incognito: boolean = false): Promise<SessionResponse> {
     if (!this.ready()) {
       throw new Error(t('尚未登录'));
     }
@@ -98,7 +98,7 @@ export class LantaiSession {
       throw new Error(t('尚未登录'));
     }
     const headers: Record<string, string> = { 'Cookie': this.cookie, 'Accept': 'application/json' };
-    const raw: RawResponse = await this.send(this.origin, method, path, headers, body, 0, 20000, incognito);
+    const raw: RawResponse = await this.send(this.origin, method, path, headers, body, 0, 10000, incognito);
     return { status: raw.status, contentType: raw.contentType, bytes: raw.bytes };
   }
 
@@ -152,7 +152,7 @@ export class LantaiSession {
     const raw: RawResponse = await this.send(this.origin, verb, target, {
       'Cookie': this.cookie,
       'Accept': 'application/json'
-    }, payload, 0, 20000, incognito);
+    }, payload, 0, 10000, incognito);
     return raw.status;
   }
 
@@ -178,29 +178,24 @@ export class LantaiSession {
 
   private async send(origin: string, method: http.RequestMethod, path: string,
     headers: Record<string, string>, body: string | null, maxLimit: number = 0,
-    readTimeout: number = 20000, incognito: boolean = false): Promise<RawResponse> {
+    readTimeout: number = 10000, incognito: boolean = false): Promise<RawResponse> {
     if (incognito) {
       headers['X-Lantai-Incognito'] = '1';
     }
-    try {
-      return await this.sendOnce(origin, method, path, headers, body, 0, maxLimit, readTimeout);
-    } catch (error) {
-      const code: number = (error as BusinessError).code;
-      if (code === 2300028) {
-        return await this.sendOnce(origin, method, path, headers, body, 0, maxLimit, readTimeout);
-      }
-      if (code !== 2300006) {
-        throw error as Error;
-      }
-    }
-    try {
-      return await this.sendOnce(origin, method, path, headers, body, 1, maxLimit, readTimeout);
-    } catch (error) {
-      if ((error as BusinessError).code !== 2300006) {
-        throw error as Error;
+    const levels: number[] = [0, 1, 2];
+    let last: Error = new Error(t('连接失败'));
+    for (const level of levels) {
+      try {
+        return await this.sendOnce(origin, method, path, headers, body, level, maxLimit, readTimeout);
+      } catch (error) {
+        const code: number = (error as BusinessError).code;
+        if (code !== 2300028 && code !== 2300006) {
+          throw error as Error;
+        }
+        last = error as Error;
       }
     }
-    return await this.sendOnce(origin, method, path, headers, body, 2, maxLimit, readTimeout);
+    throw last;
   }
 
   private async sendOnce(origin: string, method: http.RequestMethod, path: string,
@@ -218,11 +213,11 @@ export class LantaiSession {
     if (maxLimit > 0) {
       options.maxLimit = maxLimit;
     }
-    if (level > 0) {
-      options.dnsServers = ['223.5.5.5', '119.29.29.29', '1.1.1.1'];
-    }
-    if (level > 1) {
+    if (level === 1) {
       options.addressFamily = http.AddressFamily.ONLY_V6;
+    }
+    if (level === 2) {
+      options.addressFamily = http.AddressFamily.ONLY_V4;
     }
     if (body !== null) {
       options.extraData = body;
