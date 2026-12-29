@@ -1,4 +1,5 @@
 import { avSession } from '@kit.AVSessionKit';
+import { audio } from '@kit.AudioKit';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { backgroundTask } from './BackgroundTask';
@@ -12,6 +13,7 @@ export interface TtsHooks {
   stop: () => void;
   next: () => void;
   prev: () => void;
+  seek: (ms: number) => void;
 }
 
 export class TtsSession {
@@ -20,6 +22,7 @@ export class TtsSession {
   private title: string = '';
   private held: boolean = false;
   private ctx: common.UIAbilityContext | null = null;
+  private focusOn: boolean = false;
 
   setHooks(hooks: TtsHooks): void {
     this.hooks = hooks;
@@ -56,6 +59,12 @@ export class TtsSession {
         h.prev();
       }
     });
+    s.on('seek', (time: number) => {
+      const h: TtsHooks | null = this.hooks;
+      if (h !== null) {
+        h.seek(time);
+      }
+    });
   }
 
   async begin(ctx: common.UIAbilityContext, title: string, sub: string): Promise<void> {
@@ -85,9 +94,50 @@ export class TtsSession {
     } else {
       await backgroundTask.ensureAudio(ctx);
     }
+    await this.acquireFocus();
   }
 
-  async mark(playing: boolean, idx: number, total: number): Promise<void> {
+  private async acquireFocus(): Promise<void> {
+    if (this.focusOn) {
+      return;
+    }
+    try {
+      const mgr: audio.AudioSessionManager = audio.getAudioManager().getSessionManager();
+      if (!mgr.isAudioSessionActivated()) {
+        const strategy: audio.AudioSessionStrategy = {
+          concurrencyMode: audio.AudioConcurrencyMode.CONCURRENCY_DUCK_OTHERS
+        };
+        await mgr.activateAudioSession(strategy);
+      }
+      mgr.on('audioSessionDeactivated', () => {
+        const h: TtsHooks | null = this.hooks;
+        if (h !== null) {
+          h.pause();
+        }
+      });
+      this.focusOn = true;
+    } catch (error) {
+      hilog.warn(0x0000, TAG, 'audio focus failed %{public}s', (error as Error).message);
+    }
+  }
+
+  private async releaseFocus(): Promise<void> {
+    if (!this.focusOn) {
+      return;
+    }
+    this.focusOn = false;
+    try {
+      const mgr: audio.AudioSessionManager = audio.getAudioManager().getSessionManager();
+      mgr.off('audioSessionDeactivated');
+      if (mgr.isAudioSessionActivated()) {
+        await mgr.deactivateAudioSession();
+      }
+    } catch (error) {
+      hilog.warn(0x0000, TAG, 'audio focus release failed %{public}s', (error as Error).message);
+    }
+  }
+
+  async mark(playing: boolean, elapsedMs: number): Promise<void> {
     const ctx: common.UIAbilityContext | null = this.ctx;
     if (playing && ctx !== null) {
       await backgroundTask.ensureAudio(ctx);
@@ -97,7 +147,7 @@ export class TtsSession {
     }
     try {
       const pos: avSession.PlaybackPosition = {
-        elapsedTime: Math.max(0, idx) * 1000,
+        elapsedTime: Math.max(0, elapsedMs),
         updateTime: Date.now()
       };
       await this.ses.setAVPlaybackState({
@@ -112,6 +162,7 @@ export class TtsSession {
 
   async end(ctx: common.UIAbilityContext): Promise<void> {
     this.ctx = null;
+    await this.releaseFocus();
     if (this.held) {
       this.held = false;
       await backgroundTask.releaseAudio(ctx);

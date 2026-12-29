@@ -2,7 +2,7 @@ import { C, FT, R, S } from '../common/Theme';
 import { F } from '../common/Format';
 import { ProgressMarks } from '../common/ProgressMarks';
 import { appStore } from '../model/AppStore';
-import { BookItem, BookPage, BookQuery, SeriesCard as SeriesStat, SeriesPage, emptyBook, emptyQuery } from '../model/LantaiModels';
+import { BookItem, BookPage, BookQuery, CatalogFacets, FacetValue, SeriesCard as SeriesStat, SeriesPage, emptyBook, emptyQuery } from '../model/LantaiModels';
 import { BookGridCell, BookRow, Chip, CoverProgress } from '../components/BookViews';
 import { CoverImage } from '../components/CoverImage';
 import { ErrorView, LoadingView, SectionHead } from '../components/StateViews';
@@ -29,14 +29,30 @@ const LIBRARY_PAGE_SIZES: number[] = [6, 12, 24];
 interface FilterOption {
   label: string;
   value: string;
+  count?: number;
+}
+
+const REGION_LABELS: Map<string, string> = new Map<string, string>([
+  ['JP', '日本'], ['KR', '韩国'], ['CN', '中国大陆'], ['TW', '中国台湾'], ['HK', '中国香港'], ['MO', '中国澳门'],
+  ['US', '美国'], ['GB', '英国'], ['FR', '法国'], ['DE', '德国'], ['IT', '意大利'], ['ES', '西班牙'], ['CA', '加拿大'],
+  ['AU', '澳大利亚'], ['RU', '俄罗斯'], ['PH', '菲律宾'], ['MN', '蒙古'], ['ID', '印度尼西亚'], ['VN', '越南'],
+  ['TH', '泰国'], ['MY', '马来西亚'], ['SG', '新加坡'], ['TR', '土耳其'], ['IL', '以色列'], ['BR', '巴西'],
+  ['MX', '墨西哥'], ['AR', '阿根廷'], ['PL', '波兰'], ['NL', '荷兰'], ['CH', '瑞士'], ['SE', '瑞典'], ['DK', '丹麦'],
+  ['NO', '挪威'], ['FI', '芬兰'], ['CZ', '捷克'], ['SK', '斯洛伐克'], ['HU', '匈牙利'], ['RO', '罗马尼亚'], ['UA', '乌克兰']
+]);
+
+function regionLabel(code: string): string {
+  const label: string | undefined = REGION_LABELS.get(code.toUpperCase());
+  return label !== undefined ? t(label) : code;
 }
 
 function formats(): FilterOption[] {
   return [
     { label: t('全部'), value: '' },
-    { label: 'EPUB', value: 'EPUB' },
-    { label: t('漫画'), value: 'DIVINA' },
-    { label: 'PDF', value: 'PDF' }
+    { label: 'CBZ/CBR', value: 'DIVINA' },
+    { label: 'EPUB/KEPUB', value: 'EPUB' },
+    { label: 'PDF', value: 'PDF' },
+    { label: 'TXT', value: 'TXT' }
   ];
 }
 
@@ -53,7 +69,7 @@ function sorts(): FilterOption[] {
   return [
     { label: t('按更新'), value: 'lastModified,desc' },
     { label: t('按标题'), value: 'metadata.title,asc' },
-    { label: t('按添加'), value: 'created,desc' }
+    { label: t('按加册数'), value: 'booksCount,desc' }
   ];
 }
 
@@ -61,7 +77,7 @@ function sources(): FilterOption[] {
   return [
     { label: t('全部'), value: 'all' },
     { label: t('本地'), value: 'local' },
-    { label: t('云库'), value: 'cloud' }
+    { label: t('在线'), value: 'cloud' }
   ];
 }
 
@@ -96,6 +112,17 @@ function serials(): FilterOption[] {
     { label: t('弃坑'), value: 'ABANDONED' }
   ];
 }
+
+function scrapes(): FilterOption[] {
+  return [
+    { label: t('全部'), value: '' },
+    { label: t('已刮削'), value: 'done' },
+    { label: t('未刮削'), value: 'none' },
+    { label: t('未识别'), value: 'bad' }
+  ];
+}
+
+const FILTER_LIMIT: number = 12;
 
 
 interface SeriesGroup {
@@ -289,10 +316,23 @@ struct FilterRow {
   @Prop options: FilterOption[] = [];
   @Prop current: string = '';
   @Prop first: boolean = false;
+  @Prop limit: number = FILTER_LIMIT;
   @Prop tail: string = '';
   @Prop tailOn: boolean = false;
+  @State rowOpen: boolean = false;
   onPick: (value: string) => void = () => {};
   onTail: () => void = () => {};
+
+  private visibleOptions(): FilterOption[] {
+    if (this.limit <= 0 || this.rowOpen || this.options.length <= this.limit) {
+      return this.options;
+    }
+    return this.options.slice(0, this.limit);
+  }
+
+  private clipped(): boolean {
+    return this.limit > 0 && this.options.length > this.limit;
+  }
 
   build() {
     Row() {
@@ -303,11 +343,12 @@ struct FilterRow {
         .letterSpacing(0.5)
         .padding({ top: 5 })
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-        ForEach(this.options, (item: FilterOption) => {
+        ForEach(this.visibleOptions(), (item: FilterOption) => {
           Row() {
             Chip({
               label: item.label,
               active: item.value === this.current,
+              count: item.count !== undefined ? item.count : -1,
               compact: true,
               onTap: () => {
                 this.onPick(item.value);
@@ -318,6 +359,28 @@ struct FilterRow {
         }, (item: FilterOption) => `${this.label}-${item.value}`)
       }
       .layoutWeight(1)
+
+      if (this.clipped()) {
+        Row({ space: 3 }) {
+          Text(this.rowOpen ? t('收起') : t('更多'))
+            .fontSize(10.5)
+            .fontColor(this.rowOpen ? C.acc2 : C.tx3)
+          GlyphIcon({
+            glyphName: this.rowOpen ? 'up' : 'down',
+            glyphSize: 11,
+            glyphColor: this.rowOpen ? C.acc2 : C.tx3
+          })
+        }
+        .height(24)
+        .padding({ left: 9, right: 9 })
+        .backgroundColor(this.rowOpen ? C.accBg : C.bg3)
+        .borderRadius(12)
+        .border({ width: 1, color: this.rowOpen ? C.accLine : Color.Transparent })
+        .margin({ left: 4, bottom: 5 })
+        .onClick(() => {
+          this.rowOpen = !this.rowOpen;
+        })
+      }
 
       if (this.tail.length > 0) {
         Row({ space: 3 }) {
@@ -361,8 +424,14 @@ export struct LibraryPage {
   @State letter: string = '';
   @State serial: string = '';
   @State year: string = '';
+  @State region: string = '';
+  @State scrape: string = '';
+  @State genre: string = '';
   @State years: FilterOption[] = [];
   @State serverYears: string[] = [];
+  @State letterOptions: FilterOption[] = [];
+  @State regionOptions: FilterOption[] = [];
+  @State genreOptions: FilterOption[] = [];
   @State sort: string = 'metadata.title,asc';
   @State mode: string = 'series';
   @State view: string = 'grid';
@@ -428,7 +497,8 @@ export struct LibraryPage {
     }
     return this.mode === 'series' && this.source !== 'local'
       && this.text.length === 0 && this.profile.length === 0 && this.readState.length === 0
-      && this.letter.length === 0 && this.serial.length === 0 && this.year.length === 0;
+      && this.letter.length === 0 && this.serial.length === 0 && this.year.length === 0
+      && this.region.length === 0 && this.scrape.length === 0 && this.genre.length === 0;
   }
 
   private seriesSort(): string {
@@ -617,11 +687,62 @@ export struct LibraryPage {
 
   private async loadYears(): Promise<void> {
     try {
-      this.serverYears = await appStore.api.facetYears();
+      const facets: CatalogFacets = await appStore.api.facets();
+      const values: string[] = facets.years.map((item: FacetValue) => item.value);
+      this.serverYears = values;
+      this.regionOptions = this.buildRegionOptions(facets.regions);
+      this.genreOptions = this.buildGenreOptions(facets.genres);
     } catch (error) {
       this.serverYears = [];
+      this.regionOptions = [];
+      this.genreOptions = [];
     }
     this.years = this.buildYearOptions();
+    try {
+      this.letterOptions = this.buildLetterOptions(await appStore.api.letterGroups());
+    } catch (error) {
+      this.letterOptions = letters();
+    }
+  }
+
+  private buildRegionOptions(items: FacetValue[]): FilterOption[] {
+    const out: FilterOption[] = [{ label: t('全部'), value: '' }];
+    for (let index: number = 0; index < items.length; index++) {
+      const value: string = items[index].value;
+      out.push({ label: regionLabel(value), value: value });
+    }
+    out.push({ label: t('未知'), value: '__none' });
+    return out;
+  }
+
+  private buildGenreOptions(items: FacetValue[]): FilterOption[] {
+    const out: FilterOption[] = [{ label: t('全部'), value: '' }];
+    for (let index: number = 0; index < items.length; index++) {
+      const value: string = items[index].value;
+      out.push({ label: value, value: value });
+    }
+    return out;
+  }
+
+  private buildLetterOptions(items: FacetValue[]): FilterOption[] {
+    const byValue: Map<string, number> = new Map<string, number>();
+    for (let index: number = 0; index < items.length; index++) {
+      byValue.set(items[index].value, items[index].count);
+    }
+    const base: FilterOption[] = letters();
+    const out: FilterOption[] = [base[0]];
+    for (let index: number = 1; index < base.length; index++) {
+      const value: string = base[index].value;
+      const count: number | undefined = byValue.get(value);
+      if (count !== undefined && count > 0) {
+        out.push({ label: value, value: value, count: count });
+      }
+    }
+    const hash: number | undefined = byValue.get('#');
+    if (hash !== undefined && hash > 0) {
+      out.push({ label: '#', value: '#', count: hash });
+    }
+    return out;
   }
 
   private buildYearOptions(): FilterOption[] {
@@ -668,7 +789,10 @@ export struct LibraryPage {
     query.letter = this.letter;
     query.serial = this.serial;
     query.year = this.year;
-    query.sort = this.sort;
+    query.region = this.region;
+    query.scrape = this.scrape;
+    query.genre = this.genre;
+    query.sort = this.sort === 'booksCount,desc' ? 'lastModified,desc' : this.sort;
     query.page = page;
     query.size = this.pageSize;
     return query;
@@ -885,6 +1009,9 @@ export struct LibraryPage {
   }
 
   private sliceGroups(): SeriesGroup[] {
+    if (this.sort === 'booksCount,desc') {
+      this.allGroups.sort((a: SeriesGroup, b: SeriesGroup) => b.books.length - a.books.length);
+    }
     const start: number = this.page * this.pageSize;
     return this.allGroups.slice(start, start + this.pageSize);
   }
@@ -1178,6 +1305,12 @@ export struct LibraryPage {
       this.serial = value;
     } else if (kind === 'year') {
       this.year = value;
+    } else if (kind === 'region') {
+      this.region = value;
+    } else if (kind === 'scrape') {
+      this.scrape = value;
+    } else if (kind === 'genre') {
+      this.genre = value;
     } else if (kind === 'sort') {
       this.sort = value;
     }
@@ -1192,6 +1325,9 @@ export struct LibraryPage {
     this.letter = '';
     this.serial = '';
     this.year = '';
+    this.region = '';
+    this.scrape = '';
+    this.genre = '';
     this.sort = 'metadata.title,asc';
     this.mode = 'series';
     this.source = 'all';
@@ -1486,6 +1622,7 @@ export struct LibraryPage {
     }
     return this.text.length > 0 || this.profile.length > 0 || this.readState.length > 0
       || this.letter.length > 0 || this.serial.length > 0 || this.year.length > 0
+      || this.region.length > 0 || this.scrape.length > 0 || this.genre.length > 0
       || this.sort !== 'metadata.title,asc' || this.mode !== 'series' || this.source !== 'all';
   }
 
@@ -1554,7 +1691,7 @@ export struct LibraryPage {
       if (this.filterOpen && !appStore.offline) {
         FilterRow({
           label: t('首字母'),
-          options: letters(),
+          options: this.letterOptions,
           current: this.letter,
           onPick: (value: string) => {
             this.apply('letter', value);
@@ -1569,11 +1706,35 @@ export struct LibraryPage {
           }
         })
         FilterRow({
+          label: t('地区'),
+          options: this.regionOptions,
+          current: this.region,
+          onPick: (value: string) => {
+            this.apply('region', value);
+          }
+        })
+        FilterRow({
+          label: t('刮削'),
+          options: scrapes(),
+          current: this.scrape,
+          onPick: (value: string) => {
+            this.apply('scrape', value);
+          }
+        })
+        FilterRow({
           label: t('年份'),
           options: this.years,
           current: this.year,
           onPick: (value: string) => {
             this.apply('year', value);
+          }
+        })
+        FilterRow({
+          label: t('分类'),
+          options: this.genreOptions,
+          current: this.genre,
+          onPick: (value: string) => {
+            this.apply('genre', value);
           }
         })
       }

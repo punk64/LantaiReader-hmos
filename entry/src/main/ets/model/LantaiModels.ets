@@ -172,6 +172,27 @@ export interface BookPage {
   pages: number;
 }
 
+export interface FacetValue {
+  value: string;
+  count: number;
+}
+
+export interface CatalogFacets {
+  total: number;
+  genres: FacetValue[];
+  onlinePublishers: FacetValue[];
+  statuses: FacetValue[];
+  regions: FacetValue[];
+  years: FacetValue[];
+  formats: FacetValue[];
+  scrapeStates: FacetValue[];
+}
+
+export interface LetterGroup {
+  group: string;
+  count: number;
+}
+
 export interface BookQuery {
   text: string;
   profile: string;
@@ -181,6 +202,9 @@ export interface BookQuery {
   letter: string;
   serial: string;
   year: string;
+  region: string;
+  scrape: string;
+  genre: string;
   sort: string;
   page: number;
   size: number;
@@ -196,6 +220,9 @@ export function emptyQuery(): BookQuery {
     letter: '',
     serial: '',
     year: '',
+    region: '',
+    scrape: '',
+    genre: '',
     sort: 'metadata.title,asc',
     page: 0,
     size: 24

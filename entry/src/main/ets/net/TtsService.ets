@@ -31,6 +31,7 @@ export class TtsService {
   private gap: number = 200;
   private speakTs: number = 0;
   private speakChars: number = 0;
+  private cum: number[] = [];
   private timer: number = -1;
   private quiet: number = -1;
   private paused: boolean = false;
@@ -61,6 +62,9 @@ export class TtsService {
       },
       prev: () => {
         this.seek(this.cur - 1);
+      },
+      seek: (ms: number) => {
+        this.seekMs(ms);
       }
     });
   }
@@ -140,6 +144,27 @@ export class TtsService {
       return this.mods[i];
     }
     return this.defaultMod();
+  }
+
+  private estMs(i: number): number {
+    const mod: TtsMod = this.modAt(i);
+    return Math.round((this.items[i] || '').length * 220 / mod.speed) + mod.gap;
+  }
+
+  private buildCum(): void {
+    this.cum = new Array<number>(this.items.length).fill(0);
+    let acc: number = 0;
+    for (let i = 0; i < this.items.length; i++) {
+      this.cum[i] = acc;
+      acc += this.estMs(i);
+    }
+  }
+
+  private totalMs(): number {
+    if (this.cum.length === 0) {
+      return 0;
+    }
+    return this.cum[this.cum.length - 1] + this.estMs(this.cum.length - 1);
   }
 
   private parseMods(raw: Object, count: number): TtsMod[] {
@@ -231,7 +256,7 @@ export class TtsService {
       return;
     }
     this.send(`{"type":"start","idx":${idx},"total":${this.items.length}}`);
-    ttsSession.mark(true, idx, this.items.length);
+    ttsSession.mark(true, this.cum[idx]);
     this.publish();
   }
 
@@ -246,6 +271,10 @@ export class TtsService {
     this.clearTimer();
     if (this.speakTs > 0) {
       const spent: number = Date.now() - this.speakTs;
+      const delta: number = spent + this.modAt(idx).gap - this.estMs(idx);
+      for (let j = idx + 1; j < this.cum.length; j++) {
+        this.cum[j] += delta;
+      }
       hilog.info(0x0000, TAG, 'seg %{public}d %{public}d字 %{public}dms %{public}dms/字',
         idx, this.speakChars, spent, Math.round(spent / Math.max(1, this.speakChars)));
     }
@@ -277,7 +306,7 @@ export class TtsService {
     }
     if (i >= this.items.length) {
       this.running = false;
-      ttsSession.mark(false, this.cur, this.items.length);
+      ttsSession.mark(false, this.totalMs());
       this.send(`{"type":"end","idx":${this.items.length - 1}}`);
       return;
     }
@@ -335,6 +364,7 @@ export class TtsService {
       this.gap = gap;
       this.items = list;
       this.mods = mods;
+      this.buildCum();
       if (!this.paused) {
         this.seek(this.cur);
       }
@@ -369,8 +399,10 @@ export class TtsService {
       this.paused = false;
       this.running = true;
       this.seq += 1;
+      this.buildCum();
       const startAt: number = Math.max(0, Math.min(from, list.length - 1));
       this.cur = startAt;
+      ttsSession.mark(true, this.cum[startAt]);
       this.speakAt(startAt);
       this.publish();
     } catch (error) {
@@ -392,11 +424,27 @@ export class TtsService {
     this.seq += 1;
     const target: number = Math.max(0, Math.min(i, this.items.length - 1));
     this.cur = target;
+    ttsSession.mark(true, this.cum[target]);
     setTimeout(() => {
       if (this.stopping) {
         this.speakAt(target);
       }
     }, 140);
+  }
+
+  private seekMs(ms: number): void {
+    if (this.items.length === 0 || ms <= 0) {
+      return;
+    }
+    let target: number = 0;
+    for (let i = 1; i < this.cum.length; i++) {
+      if (this.cum[i] <= ms) {
+        target = i;
+      } else {
+        break;
+      }
+    }
+    this.seek(target);
   }
 
   pause(): void {
@@ -410,7 +458,7 @@ export class TtsService {
       this.eng.stop();
     }
     this.send(`{"type":"pause","idx":${this.cur}}`);
-    ttsSession.mark(false, this.cur, this.items.length);
+    ttsSession.mark(false, this.cum[this.cur]);
     this.publish();
   }
 
@@ -424,7 +472,7 @@ export class TtsService {
     this.stopping = false;
     this.seq += 1;
     this.speakAt(Math.max(0, this.cur));
-    ttsSession.mark(true, this.cur, this.items.length);
+    ttsSession.mark(true, this.cum[this.cur]);
     this.publish();
   }
 

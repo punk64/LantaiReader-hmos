@@ -8,9 +8,11 @@ import {
   BookMapper,
   BookPage,
   BookQuery,
+  CatalogFacets,
   ChapterMapper,
   ChapterPage,
   CollectionCard,
+  FacetValue,
   HomePayload,
   LibraryRef,
   ReadListMapper,
@@ -59,6 +61,10 @@ interface ReleaseDateCond {
 interface BookSeriesFilterBody {
   seriesStatus?: string;
   firstLetter?: string;
+  genre?: string;
+  region?: string;
+  regionUnknown?: boolean;
+  scrapeState?: string;
 }
 
 interface BookSeriesFilterCond {
@@ -156,14 +162,26 @@ export class LantaiApi {
       const cond: ReadListCond = { readListId: op };
       conditions.push(cond);
     }
-  const filter: BookSeriesFilterBody = {};
+    const filter: BookSeriesFilterBody = {};
     if (query.serial.length > 0) {
       filter.seriesStatus = query.serial;
     }
     if (query.letter.length > 0) {
       filter.firstLetter = query.letter;
     }
-    if (query.serial.length > 0 || query.letter.length > 0) {
+    if (query.genre.length > 0) {
+      filter.genre = query.genre;
+    }
+    if (query.region === '__none') {
+      filter.regionUnknown = true;
+    } else if (query.region.length > 0) {
+      filter.region = query.region;
+    }
+    if (query.scrape.length > 0) {
+      filter.scrapeState = query.scrape;
+    }
+    if (query.serial.length > 0 || query.letter.length > 0 || query.genre.length > 0
+      || query.region.length > 0 || query.scrape.length > 0) {
       const cond: BookSeriesFilterCond = { bookSeriesFilter: filter };
       conditions.push(cond);
     }
@@ -196,16 +214,45 @@ export class LantaiApi {
     return this.toPage(this.session.decodeText(response.bytes), query);
   }
 
-  async facetYears(): Promise<string[]> {
-    const response: SessionResponse = await this.session.fetch('/api/lantai/v1/catalog/facets');
-    this.expect(response, t('年份分布'));
-    const body: Record<string, Object> = J.parse(this.session.decodeText(response.bytes));
-    const raw: Object[] = J.list(body, 'years');
-    const out: string[] = [];
+  private facetValues(body: Record<string, Object>, key: string): FacetValue[] {
+    const raw: Object[] = J.list(body, key);
+    const out: FacetValue[] = [];
     for (let index: number = 0; index < raw.length; index++) {
-      const value: string = J.str(raw[index] as Record<string, Object>, 'value');
-      if (value.length === 4) {
-        out.push(value);
+      const item: Record<string, Object> = raw[index] as Record<string, Object>;
+      const value: string = J.str(item, 'value');
+      if (value.length > 0) {
+        out.push({ value: value, count: J.num(item, 'count') });
+      }
+    }
+    return out;
+  }
+
+  async facets(): Promise<CatalogFacets> {
+    const response: SessionResponse = await this.session.fetch('/api/lantai/v1/catalog/facets');
+    this.expect(response, t('筛选项'));
+    const body: Record<string, Object> = J.parse(this.session.decodeText(response.bytes));
+    return {
+      total: J.num(body, 'total'),
+      genres: this.facetValues(body, 'genres'),
+      onlinePublishers: this.facetValues(body, 'onlinePublishers'),
+      statuses: this.facetValues(body, 'statuses'),
+      regions: this.facetValues(body, 'regions'),
+      years: this.facetValues(body, 'years'),
+      formats: this.facetValues(body, 'formats'),
+      scrapeStates: this.facetValues(body, 'scrapeStates')
+    };
+  }
+
+  async letterGroups(): Promise<FacetValue[]> {
+    const response: SessionResponse = await this.session.fetch('/api/lantai/v1/books/letter-groups');
+    this.expect(response, t('首字母分布'));
+    const raw: Object[] = J.arrayOf(this.session.decodeText(response.bytes));
+    const out: FacetValue[] = [];
+    for (let index: number = 0; index < raw.length; index++) {
+      const item: Record<string, Object> = raw[index] as Record<string, Object>;
+      const value: string = J.str(item, 'group');
+      if (value.length > 0) {
+        out.push({ value: value, count: J.num(item, 'count') });
       }
     }
     return out;
