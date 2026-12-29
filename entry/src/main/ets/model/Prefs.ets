@@ -33,6 +33,7 @@ export class PrefKeys {
   static readonly ttsSpeed: string = 'ttsSpeed';
   static readonly ttsBarSide: string = 'ttsBarSide';
   static readonly ttsBarYr: string = 'ttsBarYr';
+  static readonly pageTurnMode: string = 'pageTurnMode';
 }
 
 export class Prefs {

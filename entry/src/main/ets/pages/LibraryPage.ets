@@ -22,6 +22,10 @@ import { fileUri } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 import { t, tf } from '../common/I18n';
+import { PAGE_TURN_MODE_OFF, PAGE_TURN_SIDE_LEFT } from '../model/HandednessService';
+
+const LIBRARY_PAGE_SIZES: number[] = [6, 12, 24];
+
 interface FilterOption {
   label: string;
   value: string;
@@ -388,7 +392,12 @@ export struct LibraryPage {
   @State error: string = '';
   @State page: number = 0;
   @State pageSize: number = 12;
+  @State pagerDocked: boolean = true;
+  @StorageProp('pageTurnSide') pageTurnSide: string = 'right';
+  @StorageProp('pageTurnMode') pageTurnMode: string = 'right';
   private timer: number = -1;
+  private dockTimer: number = -1;
+  private scroller: Scroller = new Scroller();
   private seq: number = 0;
   private seriesTick: number = 0;
   private parsing: boolean = false;
@@ -644,6 +653,10 @@ export struct LibraryPage {
     if (this.timer >= 0) {
       clearTimeout(this.timer);
       this.timer = -1;
+    }
+    if (this.dockTimer >= 0) {
+      clearTimeout(this.dockTimer);
+      this.dockTimer = -1;
     }
   }
 
@@ -983,6 +996,60 @@ export struct LibraryPage {
       return;
     }
     this.refresh();
+  }
+
+  private pagerShouldShow(): boolean {
+    return !this.loading && this.error.length === 0 && !this.isEmptyList();
+  }
+
+  private pagerOffset(): number {
+    if (!this.pagerDocked) {
+      return 0;
+    }
+    return this.pageTurnSide === PAGE_TURN_SIDE_LEFT ? -50 : 50;
+  }
+
+  private scheduleDock(): void {
+    if (this.dockTimer >= 0) {
+      clearTimeout(this.dockTimer);
+    }
+    this.dockTimer = setTimeout(() => {
+      this.dockTimer = -1;
+      animateTo({ duration: 380, curve: Curve.FastOutSlowIn }, () => {
+        this.pagerDocked = true;
+      });
+    }, 2000);
+  }
+
+  private revealPager(): void {
+    if (this.dockTimer >= 0) {
+      clearTimeout(this.dockTimer);
+      this.dockTimer = -1;
+    }
+    if (this.pagerDocked) {
+      animateTo({ duration: 380, curve: Curve.FastOutSlowIn }, () => {
+        this.pagerDocked = false;
+      });
+    }
+    this.scheduleDock();
+  }
+
+  private turnPage(delta: number): void {
+    const target: number = this.page + delta;
+    if (target < 0 || target >= this.pageCount()) {
+      return;
+    }
+    this.goto(target);
+    this.scroller.scrollEdge(Edge.Top);
+    this.revealPager();
+  }
+
+  private cyclePageSize(): void {
+    const current: number = LIBRARY_PAGE_SIZES.indexOf(this.pageSize);
+    const next: number = (current < 0 ? 0 : current + 1) % LIBRARY_PAGE_SIZES.length;
+    this.setPageSize(LIBRARY_PAGE_SIZES[next]);
+    this.scroller.scrollEdge(Edge.Top);
+    this.revealPager();
   }
 
   private pgNums(): number[] {
@@ -1685,103 +1752,232 @@ export struct LibraryPage {
 
   @Builder
   pager() {
-    Row({ space: 8 }) {
-      Scroll() {
-        Row({ space: 4 }) {
-          PagerBtn({
-            glyph: 'back',
-            usable: this.page > 0,
-            onTap: () => {
-              this.turn(-1);
-            }
-          })
-          ForEach(this.pgNums(), (num: number) => {
-            if (num === 0) {
-              Text('…')
-                .fontSize(11)
-                .fontColor(C.tx4)
-                .padding({ left: 1, right: 1 })
-            } else {
-              PagerBtn({
-                label: `${num}`,
-                active: num === this.page + 1,
-                onTap: () => {
-                  this.goto(num - 1);
-                }
-              })
-            }
-          }, (num: number) => `${this.page}-${num}`)
-          PagerBtn({
-            glyph: 'next',
-            usable: this.page < this.pageCount() - 1,
-            onTap: () => {
-              this.turn(1);
-            }
-          })
-        }
-        .constraintSize({ minWidth: '100%' })
-        .justifyContent(FlexAlign.Start)
-        .alignItems(VerticalAlign.Center)
-      }
-      .scrollable(ScrollDirection.Horizontal)
-      .scrollBar(BarState.Off)
-      .layoutWeight(1)
-
+    Column() {
       Row({ space: 4 }) {
-        Text(t('每页'))
-          .fontSize(10)
-          .fontColor(C.tx3)
-        Row({ space: 3 }) {
-          Text(`${this.pageSize}`)
-            .fontSize(11)
-            .fontFamily(FT.mono)
-            .fontColor(C.tx2)
-          GlyphIcon({ glyphName: 'down', glyphSize: 10, glyphColor: C.tx3 })
-        }
-        .height(26)
-        .padding({ left: 6, right: 5 })
-        .backgroundColor(C.bg2)
-        .borderRadius(8)
-        .border({ width: 1, color: C.line2 })
-        .bindMenu([
-          { value: '6', action: () => { this.setPageSize(6); } },
-          { value: '12', action: () => { this.setPageSize(12); } },
-          { value: '24', action: () => { this.setPageSize(24); } }
-        ])
-        Text(t('跳'))
-          .fontSize(10)
-          .fontColor(C.tx3)
-        TextInput({ text: this.jumpText, placeholder: `${this.page + 1}` })
-          .type(InputType.Number)
-          .width(38)
+        PagerBtn({
+          glyph: 'back',
+          usable: this.page > 0,
+          onTap: () => {
+            this.turn(-1);
+          }
+        })
+        ForEach(this.pgNums(), (num: number) => {
+          if (num === 0) {
+            Text('…')
+              .fontSize(11)
+              .fontColor(C.tx4)
+              .padding({ left: 1, right: 1 })
+          } else {
+            PagerBtn({
+              label: `${num}`,
+              active: num === this.page + 1,
+              onTap: () => {
+                this.goto(num - 1);
+              }
+            })
+          }
+        }, (num: number) => `${this.page}-${num}`)
+        PagerBtn({
+          glyph: 'next',
+          usable: this.page < this.pageCount() - 1,
+          onTap: () => {
+            this.turn(1);
+          }
+        })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        Row({ space: 4 }) {
+          Text(t('每页'))
+            .fontSize(10)
+            .fontColor(C.tx3)
+          Row({ space: 3 }) {
+            Text(`${this.pageSize}`)
+              .fontSize(11)
+              .fontFamily(FT.mono)
+              .fontColor(C.tx2)
+            GlyphIcon({ glyphName: 'down', glyphSize: 10, glyphColor: C.tx3 })
+          }
           .height(26)
-          .fontSize(11)
-          .fontFamily(FT.mono)
-          .fontColor(C.tx)
-          .placeholderColor(C.tx4)
-          .textAlign(TextAlign.Center)
-          .padding(0)
+          .padding({ left: 6, right: 5 })
           .backgroundColor(C.bg2)
           .borderRadius(8)
           .border({ width: 1, color: C.line2 })
-          .onChange((value: string) => {
-            this.jumpText = value;
+          .bindMenu([
+            { value: '6', action: () => { this.setPageSize(6); } },
+            { value: '12', action: () => { this.setPageSize(12); } },
+            { value: '24', action: () => { this.setPageSize(24); } }
+          ])
+        }
+        .alignItems(VerticalAlign.Center)
+
+        Row({ space: 4 }) {
+          Text(t('跳'))
+            .fontSize(10)
+            .fontColor(C.tx3)
+          TextInput({ text: this.jumpText, placeholder: `${this.page + 1}` })
+            .type(InputType.Number)
+            .width(38)
+            .height(26)
+            .fontSize(11)
+            .fontFamily(FT.mono)
+            .fontColor(C.tx)
+            .placeholderColor(C.tx4)
+            .textAlign(TextAlign.Center)
+            .padding(0)
+            .backgroundColor(C.bg2)
+            .borderRadius(8)
+            .border({ width: 1, color: C.line2 })
+            .onChange((value: string) => {
+              this.jumpText = value;
+            })
+            .onSubmit(() => {
+              this.jumpTo();
+            })
+          Text(`/${this.pageCount()}`)
+            .fontSize(10)
+            .fontFamily(FT.mono)
+            .fontColor(C.tx3)
+          PagerBtn({
+            label: t('前往'),
+            usable: this.jumpText.trim().length > 0,
+            onTap: () => {
+              this.jumpTo();
+            }
           })
-          .onSubmit(() => {
-            this.jumpTo();
-          })
-        Text(`/${this.pageCount()}`)
-          .fontSize(10)
-          .fontFamily(FT.mono)
-          .fontColor(C.tx3)
+        }
+        .alignItems(VerticalAlign.Center)
       }
+      .width('100%')
+      .justifyContent(FlexAlign.SpaceBetween)
       .alignItems(VerticalAlign.Center)
+      .margin({ top: 8 })
     }
     .width('100%')
-    .alignItems(VerticalAlign.Center)
     .padding({ top: 9 })
     .margin({ top: 12 })
     .border({ width: { top: 1 }, color: C.line })
+  }
+
+  @Builder
+  pagerPill() {
+    Column() {
+      Column({ space: 2 }) {
+        Button() {
+          GlyphIcon({ glyphName: 'back', glyphSize: 21, glyphColor: C.tx })
+        }
+        .width(34).height(34).borderRadius(17).padding(0)
+        .backgroundColor(Color.Transparent)
+        .opacity(this.page > 0 ? 1 : 0.35)
+        .enabled(this.page > 0 && !this.loading)
+        .onClick(() => {
+          this.turnPage(-1);
+        })
+        Column({ space: 1 }) {
+          Text(`${this.page + 1}`)
+            .maxFontSize(19).minFontSize(11)
+            .fontWeight(900)
+            .fontColor(C.tx)
+            .constraintSize({ minWidth: 38, maxWidth: 38 })
+            .textAlign(TextAlign.Center).maxLines(1)
+          Text(`/ ${this.pageCount()}`)
+            .maxFontSize(12).minFontSize(9)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(C.tx2)
+            .constraintSize({ maxWidth: 38 })
+            .textAlign(TextAlign.Center).maxLines(1)
+        }
+        Button() {
+          GlyphIcon({ glyphName: 'next', glyphSize: 21, glyphColor: C.tx })
+        }
+        .width(34).height(34).borderRadius(17).padding(0)
+        .backgroundColor(Color.Transparent)
+        .opacity(this.page + 1 < this.pageCount() ? 1 : 0.35)
+        .enabled(this.page + 1 < this.pageCount() && !this.loading)
+        .onClick(() => {
+          this.turnPage(1);
+        })
+        Divider().width(20).color(C.line2)
+        Button() {
+          Text(`${this.pageSize}`)
+            .maxFontSize(14).minFontSize(10)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(C.acc)
+            .textAlign(TextAlign.Center).maxLines(1)
+        }
+        .width(34).height(26).borderRadius(13).padding(0)
+        .backgroundColor(C.accBg)
+        .onClick(() => {
+          this.cyclePageSize();
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.SpaceEvenly)
+      .alignItems(HorizontalAlign.Center)
+      .opacity(this.pagerDocked ? 0 : 1)
+    }
+    .width(46)
+    .height(this.pagerDocked ? 40 : 178)
+    .padding({ top: 6, bottom: 6 })
+    .alignItems(HorizontalAlign.Center)
+    .borderRadius(this.pagerDocked ? 9 : 23)
+    .clip(true)
+    .backgroundEffect({
+      radius: this.pagerDocked ? 8 : 20,
+      color: C.navGlass,
+      saturation: 1.3,
+      brightness: 0.9
+    })
+    .border({ width: 1, color: C.navEdge })
+    .shadow({
+      radius: this.pagerDocked ? 3 : 20,
+      color: C.shadow,
+      offsetY: this.pagerDocked ? 1 : 6
+    })
+    .translate({ x: this.pagerOffset() })
+    .margin({
+      left: this.pageTurnSide === PAGE_TURN_SIDE_LEFT ? 12 : 0,
+      right: this.pageTurnSide === PAGE_TURN_SIDE_LEFT ? 0 : 12
+    })
+    .onClick(() => {
+      this.revealPager();
+    })
+  }
+
+  @Builder
+  pagerHotZone() {
+    Row()
+      .width(24).height('100%')
+      .backgroundColor(Color.Transparent)
+      .hitTestBehavior(this.pagerDocked ? HitTestMode.Default : HitTestMode.None)
+      .onClick(() => {
+        this.revealPager();
+      })
+  }
+
+  @Builder
+  pagerOverlay() {
+    if (this.pagerShouldShow() && this.pageTurnMode !== PAGE_TURN_MODE_OFF) {
+      if (this.pageTurnSide === PAGE_TURN_SIDE_LEFT) {
+        Stack({ alignContent: Alignment.Start }) {
+          this.pagerHotZone()
+          this.pagerPill()
+        }
+        .width('100%').height('100%')
+        .hitTestBehavior(HitTestMode.Transparent)
+      } else {
+        Stack({ alignContent: Alignment.End }) {
+          this.pagerHotZone()
+          this.pagerPill()
+        }
+        .width('100%').height('100%')
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
+    }
   }
 
   private gridHeight(): number {
@@ -1898,7 +2094,7 @@ export struct LibraryPage {
         })
 
         Refresh({ refreshing: $$this.refreshing }) {
-          Scroll() {
+          Scroll(this.scroller) {
             Column() {
               if (this.searching) {
                 this.searchBox(t('书名 / 作者 / 系列 / 格式'))
@@ -1982,6 +2178,12 @@ export struct LibraryPage {
           .width('100%')
           .scrollBar(BarState.Off)
           .edgeEffect(EdgeEffect.Spring)
+          .onScrollStart(() => {
+            this.revealPager();
+          })
+          .onScrollStop(() => {
+            this.scheduleDock();
+          })
         }
         .width('100%')
         .layoutWeight(1)
@@ -1991,6 +2193,8 @@ export struct LibraryPage {
       }
       .width('100%')
       .height('100%')
+
+      this.pagerOverlay()
 
       if (this.moreOpen) {
         Column()
@@ -2014,6 +2218,7 @@ export struct LibraryPage {
     }
     .width('100%')
     .height('100%')
+    .clip(true)
     .backgroundColor(C.bg)
   }
 }

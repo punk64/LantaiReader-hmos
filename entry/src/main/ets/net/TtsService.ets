@@ -265,6 +265,10 @@ export class TtsService {
     this.running = false;
     this.sendErr(`${code}`);
     this.publish();
+    const ctx: common.UIAbilityContext | null = AppCtx.get();
+    if (ctx !== null) {
+      ttsSession.end(ctx);
+    }
   }
 
   private speakAt(i: number): void {

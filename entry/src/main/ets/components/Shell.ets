@@ -191,100 +191,364 @@ export struct ScreenHead {
   }
 }
 
+const TAB_PADDING: number = 6;
+const TAB_HEIGHT: number = 64;
+const TAB_RADIUS: number = 30;
+const TAB_GLOW_SIZE: number = 148;
+const TAB_GLOW_HALF: number = 74;
+const TAB_DRAG_THRESHOLD: number = 4;
+const TAB_SETTLE_STIFFNESS: number = 0.2;
+const TAB_SETTLE_DAMPING: number = 0.68;
+const TAB_SETTLE_FRAME: number = 16;
+const TAB_FLING_THRESHOLD: number = 14;
+const TAB_FLING_BIAS: number = 0.4;
+const TAB_FLING_QUIET: number = 120;
+const TAB_ELASTIC_STRETCH: number = 0.06;
+const TAB_ELASTIC_SQUASH: number = 0.04;
+const TAB_GLOW_STRETCH: number = 0.4;
+
 @Component
 export struct BottomTabs {
   @StorageLink('uiTick') uiTick: number = 0;
   @Prop current: number = 0;
   onPick: (index: number) => void = () => {};
-  @State gx: number = 0;
-  @State gy: number = 0;
-  @State gi: number = 0;
-  @State press: number = 0;
+  @State barWidth: number = 0;
+  @State dragIndex: number = -1;
+  @State glowX: number = 0;
+  @State glowY: number = 32;
+  @State glowOpacity: number = 0;
+  @State glowStretch: number = 0;
+  @State barScaleX: number = 1;
+  @State barScaleY: number = 1;
+  private dragPos: number = -1;
+  private startX: number = 0;
+  private startY: number = 0;
+  private lastX: number = 0;
+  private velocity: number = 0;
+  private lastMoveAt: number = 0;
+  private dragging: boolean = false;
+  private settleTimer: number = -1;
+  private settleToken: number = 0;
+  private pendingTarget: number = 0;
 
-  private glow(alpha: string): string {
+  aboutToDisappear(): void {
+    this.stopSettle();
+  }
+
+  private glowColor(alpha: string): string {
     return `#${alpha}${C.acc.substring(1)}`;
+  }
+
+  private glowAlpha(stage: number): string {
+    const light = C.mode === 'light';
+    if (stage === 0) {
+      return light ? '85' : '8A';
+    }
+    if (stage === 1) {
+      return light ? '55' : '5C';
+    }
+    if (stage === 2) {
+      return light ? '22' : '26';
+    }
+    return '00';
+  }
+
+  private navShadow(): string {
+    return `${C.mode === 'light' ? '#26' : '#99'}${C.shadow.substring(1)}`;
+  }
+
+  private glassBrightness(): number {
+    return C.mode === 'light' ? 1.0 : 0.88;
   }
 
   private navGlass(): string {
     return C.navGlass;
   }
 
-  private navShadow(): string {
-    return `#66${C.shadow.substring(1)}`;
+  private tabWidth(): number {
+    const inner = this.barWidth - TAB_PADDING * 2;
+    return inner > 0 ? inner / 4 : 0;
+  }
+
+  private contentWidth(): number {
+    return this.tabWidth() * 4;
+  }
+
+  private tabCenterX(index: number): number {
+    const width = this.tabWidth();
+    if (width <= 0) {
+      return 0;
+    }
+    return width * (index + 0.5);
+  }
+
+  private clampX(value: number): number {
+    const wide = this.contentWidth();
+    if (wide <= 0) {
+      return 0;
+    }
+    return Math.min(Math.max(value, 0), wide);
+  }
+
+  private clampY(value: number): number {
+    return Math.min(Math.max(value, 0), TAB_HEIGHT);
+  }
+
+  private restY(): number {
+    return TAB_HEIGHT / 2;
+  }
+
+  private hitIndex(x: number): number {
+    const width = this.tabWidth();
+    if (width <= 0) {
+      return 0;
+    }
+    return Math.min(Math.max(Math.floor(x / width), 0), 3);
+  }
+
+  private clampPosition(value: number): number {
+    return Math.min(Math.max(value, 0), 3);
+  }
+
+  private activeIndex(): number {
+    if (this.dragIndex >= 0) {
+      return this.dragIndex;
+    }
+    return this.current < 0 ? 0 : this.current;
+  }
+
+  private applyElastic(position: number): void {
+    const ratio = Math.min(1, Math.abs(position - Math.round(position)) * 2);
+    this.glowStretch = ratio * TAB_GLOW_STRETCH;
+    this.barScaleX = 1 + TAB_ELASTIC_STRETCH * ratio;
+    this.barScaleY = 1 - TAB_ELASTIC_SQUASH * ratio;
+  }
+
+  private writeDrag(value: number): void {
+    this.dragPos = value;
+    const rounded = Math.round(value);
+    if (this.dragIndex !== rounded) {
+      this.dragIndex = rounded;
+    }
+    this.applyElastic(value);
+  }
+
+  private fadeGlow(target: number): void {
+    animateTo({ duration: target > 0 ? 120 : 200, curve: Curve.EaseOut }, () => {
+      this.glowOpacity = target;
+    });
+  }
+
+  private stopSettle(): void {
+    if (this.settleTimer >= 0) {
+      clearInterval(this.settleTimer);
+      this.settleTimer = -1;
+    }
+    this.settleToken = this.settleToken + 1;
+  }
+
+  private finishTouch(): void {
+    this.dragging = false;
+    this.fadeGlow(0);
+    this.dragPos = -1;
+    this.dragIndex = -1;
+    this.glowStretch = 0;
+    this.barScaleX = 1;
+    this.barScaleY = 1;
+  }
+
+  private settleTo(target: number): void {
+    this.stopSettle();
+    const token = this.settleToken;
+    const goalX = this.tabCenterX(target);
+    let position = this.dragPos < 0 ? target : this.dragPos;
+    let speed = 0;
+    this.pendingTarget = target;
+    this.settleTimer = setInterval(() => {
+      if (token !== this.settleToken) {
+        this.stopSettle();
+        return;
+      }
+      const gap = target - position;
+      speed = speed * TAB_SETTLE_DAMPING + gap * TAB_SETTLE_STIFFNESS;
+      position = position + speed;
+      if (Math.abs(target - position) < 0.004 && Math.abs(speed) < 0.004) {
+        this.stopSettle();
+        this.writeDrag(target);
+        this.glowX = goalX;
+        this.glowY = this.restY();
+        const pick = this.pendingTarget;
+        this.onPick(pick);
+        this.finishTouch();
+        return;
+      }
+      this.writeDrag(this.clampPosition(position));
+      this.glowX = this.glowX + (goalX - this.glowX) * 0.3;
+      this.glowY = this.glowY + (this.restY() - this.glowY) * 0.3;
+    }, TAB_SETTLE_FRAME);
+  }
+
+  private positionAt(x: number): number {
+    const width = this.tabWidth();
+    if (width <= 0) {
+      return 0;
+    }
+    return this.clampPosition(this.clampX(x) / width - 0.5);
+  }
+
+  private beginTouch(x: number, y: number): void {
+    this.stopSettle();
+    this.dragging = false;
+    this.dragPos = -1;
+    this.dragIndex = -1;
+    this.startX = x;
+    this.startY = y;
+    this.lastX = x;
+    this.velocity = 0;
+    this.lastMoveAt = Date.now();
+    this.glowX = this.clampX(x);
+    this.glowY = this.clampY(y);
+    this.fadeGlow(1);
+  }
+
+  private moveTouch(x: number, y: number): void {
+    const width = this.tabWidth();
+    if (width <= 0) {
+      return;
+    }
+    const step = x - this.lastX;
+    this.lastX = x;
+    this.lastMoveAt = Date.now();
+    this.velocity = this.velocity * 0.6 + step * 0.4;
+    this.glowX = this.clampX(x);
+    this.glowY = this.clampY(y);
+    if (!this.dragging) {
+      if (Math.abs(x - this.startX) < TAB_DRAG_THRESHOLD) {
+        return;
+      }
+      this.dragging = true;
+      this.writeDrag(this.positionAt(x));
+      return;
+    }
+    this.writeDrag(this.positionAt(x));
+  }
+
+  private endTouch(x: number, y: number): void {
+    if (!this.dragging) {
+      if (Math.abs(y - this.startY) >= TAB_DRAG_THRESHOLD) {
+        this.settleTo(this.clampPosition(this.current < 0 ? 0 : this.current));
+        return;
+      }
+      this.settleTo(this.hitIndex(x));
+      return;
+    }
+    const current = this.positionAt(x);
+    const quiet = Date.now() - this.lastMoveAt > TAB_FLING_QUIET;
+    const fling = !quiet && Math.abs(this.velocity) >= TAB_FLING_THRESHOLD ?
+      (this.velocity > 0 ? TAB_FLING_BIAS : -TAB_FLING_BIAS) : 0;
+    this.settleTo(this.clampPosition(Math.round(current + fling)));
+  }
+
+  private cancelTouch(): void {
+    this.stopSettle();
+    this.finishTouch();
+  }
+
+  private handleTouch(event: TouchEvent): void {
+    const list = event.changedTouches.length > 0 ? event.changedTouches : event.touches;
+    if (list.length === 0) {
+      return;
+    }
+    const x = list[0].x - TAB_PADDING;
+    const y = list[0].y;
+    if (event.type === TouchType.Down) {
+      this.beginTouch(x, y);
+    } else if (event.type === TouchType.Move) {
+      this.moveTouch(x, y);
+    } else if (event.type === TouchType.Up) {
+      this.endTouch(x, y);
+    } else {
+      this.cancelTouch();
+    }
   }
 
   build() {
-    Row() {
-      Stack({ alignContent: Alignment.TopStart }) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.barWidth > 0) {
         Row()
-          .width(152)
-          .height(152)
-          .borderRadius(76)
-          .position({ x: this.gx - 76, y: this.gy - 76 })
-          .opacity(this.gi)
+          .width(TAB_GLOW_SIZE)
+          .height(TAB_GLOW_SIZE)
+          .borderRadius(TAB_GLOW_HALF)
+          .position({ x: this.glowX - TAB_GLOW_HALF, y: this.glowY - TAB_GLOW_HALF })
+          .opacity(this.glowOpacity)
+          .scale({
+            x: 1 + this.glowStretch,
+            y: 1 - this.glowStretch * 0.5,
+            centerX: TAB_GLOW_HALF,
+            centerY: TAB_GLOW_HALF
+          })
           .radialGradient({
             center: ['50%', '50%'],
-            radius: 76,
-            colors: [[this.glow('F0'), 0], [this.glow('70'), 0.16],
-              [this.glow('1F'), 0.5], [this.glow('00'), 1]]
+            radius: TAB_GLOW_HALF,
+            colors: [[this.glowColor(this.glowAlpha(0)), 0], [this.glowColor(this.glowAlpha(1)), 0.3],
+              [this.glowColor(this.glowAlpha(2)), 0.62], [this.glowColor(this.glowAlpha(3)), 1]]
           })
+      }
 
-        Row() {
-          ForEach(tabs(), (item: TabItem, index: number) => {
-            Column({ space: 3 }) {
-              Row()
-                .width(18)
-                .height(2)
-                .borderRadius(1)
-                .backgroundColor(index === this.current ? C.acc2 : '#00000000')
-              GlyphIcon({
-                glyphName: item.icon,
-                glyphSize: 21,
-                glyphColor: index === this.current ? C.acc2 : C.tx
-              })
-              Text(item.label)
-                .fontSize(10)
-                .letterSpacing(0.5)
-                .fontColor(index === this.current ? C.acc2 : C.tx)
-                .maxLines(1)
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Center)
-            .onClick(() => {
-              this.onPick(index);
+      Row() {
+        ForEach(tabs(), (item: TabItem, index: number) => {
+          Column({ space: 3 }) {
+            Row()
+              .width(18)
+              .height(2)
+              .borderRadius(1)
+              .backgroundColor(index === this.activeIndex() ? C.acc2 : '#00000000')
+            GlyphIcon({
+              glyphName: item.icon,
+              glyphSize: 21,
+              glyphColor: index === this.activeIndex() ? C.acc2 : C.tx
             })
-          }, (item: TabItem, index: number) => `${index}-${item.label}`)
-        }
-        .width('100%')
-        .height('100%')
-        .padding({ top: 8, bottom: 9, left: 8, right: 8 })
+            Text(item.label)
+              .fontSize(10)
+              .letterSpacing(0.5)
+              .fontColor(index === this.activeIndex() ? C.acc2 : C.tx)
+              .maxLines(1)
+          }
+          .layoutWeight(1)
+          .height(TAB_HEIGHT - 4)
+          .justifyContent(FlexAlign.Center)
+        }, (item: TabItem, index: number) => `${index}-${item.label}-${index === this.activeIndex() ? 1 : 0}`)
       }
       .width('100%')
       .height('100%')
-      .clip(true)
+      .padding({ left: TAB_PADDING, right: TAB_PADDING })
+      .alignItems(VerticalAlign.Center)
     }
     .width('100%')
-    .height(64)
-    .backgroundColor(this.navGlass())
-    .backgroundEffect({ radius: 18, color: this.glow('0D'), saturation: 1.15 })
-    .borderRadius(26)
-    .border({ width: 1, color: C.navEdge })
-    .shadow({ radius: 26, color: this.navShadow(), offsetX: 0, offsetY: 10 })
+    .height(TAB_HEIGHT)
+    .borderRadius(TAB_RADIUS)
     .clip(true)
-    .scale({ x: 1 - this.press * 0.012, y: 1 - this.press * 0.02 })
-    .animation({ duration: 180, curve: Curve.EaseOut })
+    .scale({ x: this.barScaleX, y: this.barScaleY, centerX: '50%', centerY: '50%' })
+    .backgroundEffect({
+      radius: 24,
+      color: this.navGlass(),
+      saturation: 1.3,
+      brightness: this.glassBrightness()
+    })
+    .border({ width: 1, color: C.navEdge })
+    .shadow({ radius: 24, color: this.navShadow(), offsetX: 0, offsetY: 8 })
+    .onAreaChange((_old, area) => {
+      const width = Number(area.width);
+      if (width <= 0 || width === this.barWidth) {
+        return;
+      }
+      this.barWidth = width;
+      if (this.dragPos < 0) {
+        this.glowX = this.tabCenterX(this.activeIndex());
+      }
+    })
     .onTouch((event: TouchEvent) => {
-      if (event.touches.length > 0) {
-        this.gx = event.touches[0].x;
-        this.gy = event.touches[0].y;
-      }
-      if (event.type === TouchType.Down) {
-        this.gi = 1;
-        this.press = 1;
-      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-        this.gi = 0;
-        this.press = 0;
-      }
+      this.handleTouch(event);
     })
   }
 }

@@ -3,6 +3,7 @@ import { C } from '../common/Theme';
 import { appStore } from '../model/AppStore';
 import { SeriesPage } from '../model/LantaiModels';
 import { Prefs, PrefKeys } from '../model/Prefs';
+import { handednessService } from '../model/HandednessService';
 import { Lang } from '../common/I18n';
 import { ServerProfiles } from '../model/ServerProfile';
 import { CoverCache } from '../components/CoverCache';
@@ -113,6 +114,7 @@ struct Index {
       C.apply(Prefs.read(PrefKeys.uiTheme));
       const savedLang: string = Prefs.read(PrefKeys.lang);
       Lang.code = savedLang === Lang.en ? Lang.en : (savedLang === Lang.ja ? Lang.ja : Lang.zh);
+      await handednessService.initialize(host as common.UIAbilityContext);
       offlineDb.setServer(ServerProfiles.activeKey());
       offlineCache.setServer(ServerProfiles.activeKey());
       try {

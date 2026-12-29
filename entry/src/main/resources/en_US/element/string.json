@@ -11,6 +11,10 @@
     {
       "name": "app_label",
       "value": "Lantai Reader"
+    },
+    {
+      "name": "reason_activity_motion",
+      "value": "Detect the holding hand to move the pager to the matching side"
     }
   ]
 }
