@@ -1,5 +1,8 @@
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { common, wantAgent } from '@kit.AbilityKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+
+const TAG: string = 'LantaiBg';
 
 export class BackgroundTask {
   private dataHolds: number = 0;
@@ -7,6 +10,7 @@ export class BackgroundTask {
   private cur: number = 0;
   private busy: boolean = false;
   private dirty: boolean = false;
+  private tryAt: number = 0;
 
   private wanted(): number {
     if (this.audioHolds > 0) {
@@ -41,20 +45,26 @@ export class BackgroundTask {
       this.dirty = false;
       const next: number = this.wanted();
       if (next !== this.cur) {
-        try {
-          if (this.cur !== 0) {
+        if (this.cur !== 0) {
+          try {
             await backgroundTaskManager.stopBackgroundRunning(ctx);
-            this.cur = 0;
+          } catch (error) {
+            hilog.warn(0x0000, TAG, 'stop failed %{public}s', (error as Error).message);
           }
-          if (next !== 0) {
-            const mode: backgroundTaskManager.BackgroundMode = next === 2 ?
-              backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK :
-              backgroundTaskManager.BackgroundMode.DATA_TRANSFER;
+          this.cur = 0;
+        }
+        if (next !== 0) {
+          const mode: backgroundTaskManager.BackgroundMode = next === 2 ?
+            backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK :
+            backgroundTaskManager.BackgroundMode.DATA_TRANSFER;
+          try {
             await backgroundTaskManager.startBackgroundRunning(ctx, mode, await this.agent(ctx));
             this.cur = next;
+            hilog.info(0x0000, TAG, 'mode %{public}d active', next);
+          } catch (error) {
+            this.tryAt = Date.now();
+            hilog.error(0x0000, TAG, 'start mode %{public}d failed %{public}s', next, (error as Error).message);
           }
-        } catch (error) {
-          this.cur = 0;
         }
       }
     } while (this.dirty);
@@ -79,6 +89,24 @@ export class BackgroundTask {
   async releaseAudio(ctx: common.UIAbilityContext): Promise<void> {
     this.audioHolds = Math.max(0, this.audioHolds - 1);
     await this.apply(ctx);
+  }
+
+  async ensureAudio(ctx: common.UIAbilityContext): Promise<void> {
+    if (this.audioHolds <= 0 || this.cur === 2) {
+      return;
+    }
+    if (this.busy) {
+      this.dirty = true;
+      return;
+    }
+    if (Date.now() - this.tryAt < 3000) {
+      return;
+    }
+    await this.apply(ctx);
+  }
+
+  audioActive(): boolean {
+    return this.cur === 2;
   }
 
   active(): boolean {

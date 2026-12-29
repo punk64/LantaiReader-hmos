@@ -1,9 +1,10 @@
-import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, UIAbility, Want, common } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { readingTracker } from '../net/ReadingSession';
 import { WindowFx } from '../common/WindowFx';
 import { AppCtx } from '../common/AppCtx';
+import { backgroundTask } from '../net/BackgroundTask';
 
 const TAG: string = 'LantaiReader';
 
@@ -15,10 +16,18 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     readingTracker.setForeground(true);
+    const ctx: common.UIAbilityContext | null = AppCtx.get();
+    if (ctx !== null) {
+      backgroundTask.ensureAudio(ctx);
+    }
   }
 
   onBackground(): void {
     readingTracker.setForeground(false);
+    const ctx: common.UIAbilityContext | null = AppCtx.get();
+    if (ctx !== null) {
+      backgroundTask.ensureAudio(ctx);
+    }
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {

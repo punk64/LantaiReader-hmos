@@ -101,7 +101,7 @@ export struct MainShell {
           this.pick(index);
         }
       })
-      .margin({ left: 12, right: 12, bottom: 10 })
+      .margin({ left: 12, right: 12, bottom: 12 })
     }
     .width('100%')
     .height('100%')

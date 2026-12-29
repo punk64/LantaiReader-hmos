@@ -19,6 +19,7 @@ export class TtsSession {
   private hooks: TtsHooks | null = null;
   private title: string = '';
   private held: boolean = false;
+  private ctx: common.UIAbilityContext | null = null;
 
   setHooks(hooks: TtsHooks): void {
     this.hooks = hooks;
@@ -58,6 +59,7 @@ export class TtsSession {
   }
 
   async begin(ctx: common.UIAbilityContext, title: string, sub: string): Promise<void> {
+    this.ctx = ctx;
     if (title.length > 0) {
       this.title = title;
     }
@@ -80,10 +82,16 @@ export class TtsSession {
     if (!this.held) {
       this.held = true;
       await backgroundTask.acquireAudio(ctx);
+    } else {
+      await backgroundTask.ensureAudio(ctx);
     }
   }
 
   async mark(playing: boolean, idx: number, total: number): Promise<void> {
+    const ctx: common.UIAbilityContext | null = this.ctx;
+    if (playing && ctx !== null) {
+      await backgroundTask.ensureAudio(ctx);
+    }
     if (this.ses === null) {
       return;
     }
@@ -103,6 +111,7 @@ export class TtsSession {
   }
 
   async end(ctx: common.UIAbilityContext): Promise<void> {
+    this.ctx = null;
     if (this.held) {
       this.held = false;
       await backgroundTask.releaseAudio(ctx);

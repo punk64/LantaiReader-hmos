@@ -11,6 +11,10 @@
     {
       "name": "app_label",
       "value": "Lantai Reader"
+    },
+    {
+      "name": "reason_activity_motion",
+      "value": "現在の持ち手を判定し、ページ送りコントロールの表示側を自動で切り替えるために使用します"
     }
   ]
 }

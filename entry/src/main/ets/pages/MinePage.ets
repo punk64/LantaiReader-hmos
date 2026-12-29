@@ -6,6 +6,15 @@ import { F } from '../common/Format';
 import { appStore } from '../model/AppStore';
 import { Prefs, PrefKeys } from '../model/Prefs';
 import {
+  handednessService,
+  HANDEDNESS_ISSUE_PERMISSION,
+  HANDEDNESS_ISSUE_SERVICE,
+  PAGE_TURN_MODE_AUTO,
+  PAGE_TURN_MODE_LEFT,
+  PAGE_TURN_MODE_OFF,
+  PAGE_TURN_MODE_RIGHT
+} from '../model/HandednessService';
+import {
   BookPage,
   BookQuery,
   CollectionCard,
@@ -132,6 +141,7 @@ export struct MinePage {
   @State storageLabel: string = t('读取中');
   @State themeLabel: string = '';
   @State langLabel: string = '';
+  @StorageProp('pageTurnMode') pageTurnMode: string = 'right';
   @State updateLabel: string = '';
   @State version: string = '';
   @State face: image.PixelMap | undefined = undefined;
@@ -221,6 +231,52 @@ export struct MinePage {
       readerWeb.invalidate();
       this.refreshLabels();
       this.loadMetrics();
+    } catch (error) {
+    }
+  }
+
+  private pageTurnModeLabel(): string {
+    if (this.pageTurnMode === PAGE_TURN_MODE_LEFT) {
+      return t('左手模式');
+    }
+    if (this.pageTurnMode === PAGE_TURN_MODE_AUTO) {
+      return t('握持检测');
+    }
+    if (this.pageTurnMode === PAGE_TURN_MODE_OFF) {
+      return t('关闭');
+    }
+    return t('右手模式');
+  }
+
+  private pageTurnIssueText(issue: string): string {
+    if (issue === HANDEDNESS_ISSUE_PERMISSION) {
+      return t('未获得运动权限，握持检测无法启用，已切回右手模式');
+    }
+    if (issue === HANDEDNESS_ISSUE_SERVICE) {
+      return t('握持检测服务当前不可用，已切回右手模式');
+    }
+    return t('当前设备不支持握持检测，已切回右手模式');
+  }
+
+  private async pickPageTurnMode(): Promise<void> {
+    try {
+      const result: promptAction.ActionMenuSuccessResponse = await promptAction.showActionMenu({
+        title: t('书库翻页习惯'),
+        buttons: [
+          { text: t('右手模式'), color: C.acc },
+          { text: t('左手模式'), color: C.acc },
+          { text: t('握持检测'), color: C.acc },
+          { text: t('关闭'), color: C.acc }
+        ]
+      });
+      const modes: string[] = [PAGE_TURN_MODE_RIGHT, PAGE_TURN_MODE_LEFT, PAGE_TURN_MODE_AUTO, PAGE_TURN_MODE_OFF];
+      const mode: string = modes[result.index] ?? PAGE_TURN_MODE_RIGHT;
+      const available: boolean = await handednessService.setMode(mode);
+      if (!available && mode === PAGE_TURN_MODE_AUTO) {
+        const issue: string = handednessService.currentIssue();
+        await handednessService.setMode(PAGE_TURN_MODE_RIGHT);
+        promptAction.showToast({ message: this.pageTurnIssueText(issue) });
+      }
     } catch (error) {
     }
   }
@@ -672,6 +728,9 @@ export struct MinePage {
             } })
             NavRow({ glyph: 'type', title: t('界面语言'), sub: '简体中文 / English / 日本語', right: Lang.tag(), onTap: () => {
               this.pickLang();
+            } })
+            NavRow({ glyph: 'settings', title: t('书库翻页习惯'), sub: t('书库悬浮翻页按钮的左右侧与开关'), right: this.pageTurnModeLabel(), onTap: () => {
+              this.pickPageTurnMode();
             } })
             ToggleRow({
               glyph: 'wifiOff',

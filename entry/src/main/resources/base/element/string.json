@@ -11,6 +11,10 @@
     {
       "name": "app_label",
       "value": "兰台阅读"
+    },
+    {
+      "name": "reason_activity_motion",
+      "value": "用于识别当前握持手，自动切换翻页控件所在侧"
     }
   ]
 }
