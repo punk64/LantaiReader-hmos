@@ -323,7 +323,7 @@ export class TtsService {
         'volume': mod.volume,
         'pitch': mod.pitch,
         'playType': 1,
-        'soundChannel': 3
+        'soundChannel': 12
       }
     };
     try {
@@ -386,10 +386,6 @@ export class TtsService {
       if (rawSub !== undefined && rawSub !== null) {
         this.sub = rawSub as string;
       }
-      const ctx: common.UIAbilityContext | null = AppCtx.get();
-      if (ctx !== null) {
-        await ttsSession.begin(ctx, this.title, this.sub);
-      }
       this.items = list;
       this.mods = mods;
       this.speed = speed;
@@ -400,6 +396,10 @@ export class TtsService {
       this.running = true;
       this.seq += 1;
       this.buildCum();
+      const ctx: common.UIAbilityContext | null = AppCtx.get();
+      if (ctx !== null) {
+        await ttsSession.begin(ctx, this.title, this.sub, this.totalMs());
+      }
       const startAt: number = Math.max(0, Math.min(from, list.length - 1));
       this.cur = startAt;
       ttsSession.mark(true, this.cum[startAt]);
@@ -522,7 +522,7 @@ export class TtsService {
         'volume': volume,
         'pitch': pitch,
         'playType': 1,
-        'soundChannel': 3
+        'soundChannel': 12
       }
     };
     try {

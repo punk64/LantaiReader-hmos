@@ -478,6 +478,17 @@ export struct MinePage {
     ctx.startAbility(want).catch(() => {});
   }
 
+  private openAppSettings(): void {
+    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const want: Want = {
+      bundleName: 'com.huawei.hmos.settings',
+      abilityName: 'com.huawei.hmos.settings.MainAbility',
+      uri: 'application_info_entry',
+      parameters: { pushParams: ctx.abilityInfo.bundleName }
+    };
+    ctx.startAbility(want).catch(() => {});
+  }
+
   @Builder
   userCard() {
     Row({ space: 12 }) {
@@ -731,6 +742,9 @@ export struct MinePage {
             } })
             NavRow({ glyph: 'settings', title: t('书库翻页习惯'), sub: t('书库悬浮翻页按钮的左右侧与开关'), right: this.pageTurnModeLabel(), onTap: () => {
               this.pickPageTurnMode();
+            } })
+            NavRow({ glyph: 'shield', title: t('应用权限'), sub: t('查看并管理本应用已获取的系统权限'), onTap: () => {
+              this.openAppSettings();
             } })
             ToggleRow({
               glyph: 'wifiOff',

@@ -1,4 +1,4 @@
-import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit';
+import { abilityAccessCtrl, bundleManager, common, Permissions } from '@kit.AbilityKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -41,6 +41,7 @@ class HandednessService {
   private context?: common.UIAbilityContext;
   private subscribedEvent: string = '';
   private issue: string = HANDEDNESS_ISSUE_NONE;
+  private promptAllowed: boolean = false;
   private holdingCallback: Callback<motion.HoldingHandStatus> = (status: motion.HoldingHandStatus): void => {
     if (status === motion.HoldingHandStatus.LEFT_HAND_HELD) this.setSide(PAGE_TURN_SIDE_LEFT);
     else if (status === motion.HoldingHandStatus.RIGHT_HAND_HELD) this.setSide(PAGE_TURN_SIDE_RIGHT);
@@ -55,7 +56,7 @@ class HandednessService {
     this.mode = normalizePageTurnMode(Prefs.read(PrefKeys.pageTurnMode));
     AppStorage.setOrCreate('pageTurnMode', this.mode);
     AppStorage.setOrCreate('pageTurnSide', pageTurnSideFor(this.mode));
-    if (this.mode === PAGE_TURN_MODE_AUTO) await this.startWatching();
+    if (this.mode === PAGE_TURN_MODE_AUTO) await this.startWatching(false);
   }
 
   async setMode(mode: string): Promise<boolean> {
@@ -68,7 +69,7 @@ class HandednessService {
       AppStorage.setOrCreate('pageTurnSide', pageTurnSideFor(this.mode));
       return true;
     }
-    return await this.startWatching();
+    return await this.startWatching(true);
   }
 
   currentIssue(): string {
@@ -94,10 +95,16 @@ class HandednessService {
     return false;
   }
 
-  private async startWatching(): Promise<boolean> {
+  private async startWatching(requestPermission: boolean): Promise<boolean> {
     if (this.subscribedEvent.length > 0) return true;
     if (!canIUse(MOTION_CAPABILITY)) {
       return this.fail(HANDEDNESS_ISSUE_UNSUPPORTED);
+    }
+    this.promptAllowed = requestPermission;
+    if (requestPermission && !await this.hasPermission()) {
+      if (!await this.ensurePermission()) {
+        return this.fail(HANDEDNESS_ISSUE_PERMISSION);
+      }
     }
     if (await this.tryHolding()) {
       return true;
@@ -130,9 +137,11 @@ class HandednessService {
       this.issue = HANDEDNESS_ISSUE_UNSUPPORTED;
       return false;
     }
-    if (!await this.ensurePermission()) {
-      this.issue = HANDEDNESS_ISSUE_PERMISSION;
-      return false;
+    if (!await this.hasPermission()) {
+      if (!this.promptAllowed || !await this.ensurePermission()) {
+        this.issue = HANDEDNESS_ISSUE_PERMISSION;
+        return false;
+      }
     }
     try {
       motion.on(OPERATING_EVENT, this.operatingCallback);
@@ -173,13 +182,33 @@ class HandednessService {
     this.subscribedEvent = '';
   }
 
+  private async hasPermission(): Promise<boolean> {
+    try {
+      const info: bundleManager.BundleInfo =
+        await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+      const status: abilityAccessCtrl.GrantStatus =
+        await abilityAccessCtrl.createAtManager().checkAccessToken(info.appInfo.accessTokenId, MOTION_PERMISSION);
+      return status === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (error) {
+      const failure = error as BusinessError;
+      hilog.warn(DOMAIN, TAG, `Failed to check motion permission: ${failure.code} ${failure.message}`);
+      return false;
+    }
+  }
+
   private async ensurePermission(): Promise<boolean> {
     if (this.context === undefined) return false;
     try {
       const manager = abilityAccessCtrl.createAtManager();
       const result = await manager.requestPermissionsFromUser(this.context, [MOTION_PERMISSION]);
       const status: number = result.authResults.length > 0 ? result.authResults[0] : -1;
-      return status === 0;
+      if (status === 0) return true;
+      const shown: boolean =
+        result.dialogShownResults !== undefined && result.dialogShownResults.length > 0 && result.dialogShownResults[0];
+      if (shown) return false;
+      const grants: Array<abilityAccessCtrl.GrantStatus> =
+        await manager.requestPermissionOnSetting(this.context, [MOTION_PERMISSION]);
+      return grants.length > 0 && grants[0] === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
     } catch (error) {
       const failure = error as BusinessError;
       hilog.warn(DOMAIN, TAG, `Failed to request motion permission: ${failure.code} ${failure.message}`);

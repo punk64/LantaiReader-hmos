@@ -448,6 +448,8 @@ function build(): Map<string, string> {
   m.set('当前设备不支持握持检测，已切回右手模式', 'Grip detection is not supported on this device, switched back to right hand');
   m.set('未获得运动权限，握持检测无法启用，已切回右手模式', 'Motion permission not granted, grip detection is unavailable, switched back to right hand');
   m.set('握持检测服务当前不可用，已切回右手模式', 'Grip detection service is unavailable right now, switched back to right hand');
+  m.set('应用权限', 'App permissions');
+  m.set('查看并管理本应用已获取的系统权限', 'View and manage system permissions granted to this app');
   m.set('载入中', 'Loading');
   m.set('载入书库', 'Load library');
   m.set('近 30 天', 'Last 30 days');
