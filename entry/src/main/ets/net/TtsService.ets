@@ -4,6 +4,8 @@ import { common } from '@kit.AbilityKit';
 import { AppCtx } from '../common/AppCtx';
 import { PrefKeys, Prefs } from '../model/Prefs';
 import { ttsSession } from './TtsSession';
+import { readingTracker } from './ReadingSession';
+import { appStore } from '../model/AppStore';
 import { t } from '../common/I18n';
 
 const TAG: string = 'LantaiTts';
@@ -31,6 +33,7 @@ export class TtsService {
   private gap: number = 200;
   private speakTs: number = 0;
   private speakChars: number = 0;
+  private voiceAt: number = 0;
   private cum: number[] = [];
   private timer: number = -1;
   private quiet: number = -1;
@@ -247,6 +250,16 @@ export class TtsService {
     }
   }
 
+  private settleVoice(): void {
+    if (this.voiceAt > 0) {
+      const spent: number = Date.now() - this.voiceAt;
+      this.voiceAt = 0;
+      if (spent > 0) {
+        readingTracker.listenAccrue(spent);
+      }
+    }
+  }
+
   private handleStart(requestId: string): void {
     if (this.stopping) {
       return;
@@ -255,6 +268,7 @@ export class TtsService {
     if (idx < 0 || idx !== this.cur) {
       return;
     }
+    this.voiceAt = Date.now();
     this.send(`{"type":"start","idx":${idx},"total":${this.items.length}}`);
     ttsSession.mark(true, this.cum[idx]);
     this.publish();
@@ -268,6 +282,7 @@ export class TtsService {
     if (idx !== this.cur) {
       return;
     }
+    this.settleVoice();
     this.clearTimer();
     if (this.speakTs > 0) {
       const spent: number = Date.now() - this.speakTs;
@@ -291,7 +306,9 @@ export class TtsService {
   private handleError(requestId: string, code: number, message: string): void {
     hilog.error(0x0000, TAG, 'speak error %{public}d %{public}s', code, message);
     this.clearTimer();
+    this.settleVoice();
     this.running = false;
+    readingTracker.listenStop();
     this.sendErr(`${code}`);
     this.publish();
     const ctx: common.UIAbilityContext | null = AppCtx.get();
@@ -306,6 +323,8 @@ export class TtsService {
     }
     if (i >= this.items.length) {
       this.running = false;
+      this.settleVoice();
+      readingTracker.listenStop();
       ttsSession.mark(false, this.totalMs());
       this.send(`{"type":"end","idx":${this.items.length - 1}}`);
       return;
@@ -394,8 +413,10 @@ export class TtsService {
       this.gap = gap;
       this.paused = false;
       this.running = true;
+      this.voiceAt = 0;
       this.seq += 1;
       this.buildCum();
+      await readingTracker.listenStart(appStore.readerBookId, appStore.readerIncognito);
       const ctx: common.UIAbilityContext | null = AppCtx.get();
       if (ctx !== null) {
         await ttsSession.begin(ctx, this.title, this.sub, this.totalMs());
@@ -415,6 +436,7 @@ export class TtsService {
       return;
     }
     this.clearTimer();
+    this.settleVoice();
     this.muteFor(220);
     if (this.eng !== null) {
       this.eng.stop();
@@ -452,6 +474,7 @@ export class TtsService {
       return;
     }
     this.clearTimer();
+    this.settleVoice();
     this.paused = true;
     this.muteFor(260);
     if (this.eng !== null) {
@@ -486,6 +509,8 @@ export class TtsService {
   }
 
   stop(): void {
+    this.settleVoice();
+    readingTracker.listenStop();
     this.halt();
     this.muteFor(260);
     if (this.eng !== null) {

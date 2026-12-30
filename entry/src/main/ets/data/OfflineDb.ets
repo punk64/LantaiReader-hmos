@@ -51,6 +51,7 @@ const CREATE_READING: string = `CREATE TABLE IF NOT EXISTS READING_SESSION (
   start_page INTEGER,
   last_page INTEGER,
   pages_read INTEGER,
+  mode TEXT DEFAULT 'read',
   state TEXT,
   retry INTEGER,
   at INTEGER,
@@ -82,7 +83,7 @@ const JOB_COLUMNS: string[] = ['book_id', 'title', 'profile', 'state', 'total', 
 const BOOK_COLUMNS: string[] = ['book_id', 'title', 'profile', 'items', 'bytes', 'at'];
 const OUTBOX_COLUMNS: string[] = ['id', 'method', 'path', 'body', 'at'];
 const READING_COLUMNS: string[] = ['client_id', 'book_id', 'started_at', 'ended_at', 'duration_ms',
-  'start_page', 'last_page', 'pages_read', 'state', 'retry', 'at'];
+  'start_page', 'last_page', 'pages_read', 'mode', 'state', 'retry', 'at'];
 
 export interface ReadingRow {
   clientId: string;
@@ -93,6 +94,7 @@ export interface ReadingRow {
   startPage: number;
   lastPage: number;
   pagesRead: number;
+  mode: string;
   state: string;
   retry: number;
   at: number;
@@ -195,6 +197,7 @@ export class OfflineDb {
     }
     await this.addLocalColumns();
     await this.addOutboxColumns();
+    await this.addReadingColumns();
     const owner: string = this.server.replace(/'/g, "''");
     const job: string[] = await this.columnsOf('JOB');
     const book: string[] = await this.columnsOf('OFFLINE_BOOK');
@@ -260,6 +263,22 @@ export class OfflineDb {
     try {
       if (!columns.includes('incognito')) {
         await this.store.executeSql('ALTER TABLE PROGRESS_OUTBOX ADD COLUMN incognito INTEGER DEFAULT 0');
+      }
+    } catch (error) {
+    }
+  }
+
+  private async addReadingColumns(): Promise<void> {
+    if (this.store === null) {
+      return;
+    }
+    const columns: string[] = await this.columnsOf('READING_SESSION');
+    if (columns.length === 0) {
+      return;
+    }
+    try {
+      if (!columns.includes('mode')) {
+        await this.store.executeSql("ALTER TABLE READING_SESSION ADD COLUMN mode TEXT DEFAULT 'read'");
       }
     } catch (error) {
     }
@@ -510,6 +529,7 @@ export class OfflineDb {
       'start_page': row.startPage,
       'last_page': row.lastPage,
       'pages_read': row.pagesRead,
+      'mode': row.mode,
       'state': row.state,
       'retry': row.retry,
       'at': row.at
@@ -517,12 +537,13 @@ export class OfflineDb {
     await this.store.insert('READING_SESSION', values, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE);
   }
 
-  async openReading(): Promise<ReadingRow | null> {
+  async openReading(mode: string): Promise<ReadingRow | null> {
     if (this.store === null) {
       return null;
     }
     const predicates: relationalStore.RdbPredicates = new relationalStore.RdbPredicates('READING_SESSION');
     predicates.equalTo('server', this.server);
+    predicates.equalTo('mode', mode);
     predicates.equalTo('state', 'open');
     predicates.orderByDesc('at');
     predicates.limitAs(1);
@@ -749,6 +770,7 @@ export class OfflineDb {
       startPage: count(result.getValue(result.getColumnIndex('start_page'))),
       lastPage: count(result.getValue(result.getColumnIndex('last_page'))),
       pagesRead: count(result.getValue(result.getColumnIndex('pages_read'))),
+      mode: text(result.getValue(result.getColumnIndex('mode'))),
       state: text(result.getValue(result.getColumnIndex('state'))),
       retry: count(result.getValue(result.getColumnIndex('retry'))),
       at: count(result.getValue(result.getColumnIndex('at')))

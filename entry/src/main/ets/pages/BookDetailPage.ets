@@ -38,6 +38,8 @@ function emptyStats(): ReadingStats {
     from: '',
     to: '',
     totalDurationMs: 0,
+    totalReadDurationMs: 0,
+    totalListenDurationMs: 0,
     totalPagesRead: 0,
     sessionCount: 0,
     bookCount: 0,

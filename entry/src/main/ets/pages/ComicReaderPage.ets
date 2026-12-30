@@ -11,6 +11,7 @@ import { PrefKeys, Prefs } from '../model/Prefs';
 import { ImageOps } from '../common/ImageOps';
 import { ReaderGuide } from '../components/ReaderGuide';
 import { readingTracker } from '../net/ReadingSession';
+import { ttsService } from '../net/TtsService';
 import { ProgressMarks } from '../common/ProgressMarks';
 import { LocalStore } from '../net/LocalStore';
 
@@ -215,6 +216,9 @@ export struct ComicReaderPage {
   }
 
   aboutToAppear(): void {
+    if (ttsService.isPlaying()) {
+      ttsService.stop();
+    }
     appStore.backHook = () => this.onBack();
     AppStorage.setOrCreate('comicThumbBusy', false);
     AppStorage.setOrCreate('comicCurPage', this.page);

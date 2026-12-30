@@ -33,7 +33,8 @@ interface RankRow {
 
 function emptyMetrics(): Metric[] {
   return [
-    { value: '—', unit: '', label: t('总时长') },
+    { value: '—', unit: '', label: t('读书时长') },
+    { value: '—', unit: '', label: t('听书时长') },
     { value: '—', unit: '', label: t('翻页数') },
     { value: '—', unit: '', label: t('读过的书') }
   ];
@@ -94,14 +95,28 @@ export struct StatsPage {
     return out;
   }
 
+  private durationValue(ms: number): string {
+    const hours: number = Math.floor(ms / 3600000);
+    return hours > 0 ? `${hours}` : `${Math.floor(ms / 60000)}`;
+  }
+
+  private durationUnit(ms: number): string {
+    const hours: number = Math.floor(ms / 3600000);
+    const minutes: number = Math.floor(ms / 60000) % 60;
+    return hours > 0 ? `h ${minutes}m` : 'm';
+  }
+
   private applyStats(stats: ReadingStats): void {
-    const hours: number = Math.floor(stats.totalDurationMs / 3600000);
-    const minutes: number = Math.floor(stats.totalDurationMs / 60000) % 60;
     this.metrics = [
       {
-        value: hours > 0 ? `${hours}` : `${Math.floor(stats.totalDurationMs / 60000)}`,
-        unit: hours > 0 ? `h ${minutes}m` : 'm',
-        label: t('总时长')
+        value: this.durationValue(stats.totalReadDurationMs),
+        unit: this.durationUnit(stats.totalReadDurationMs),
+        label: t('读书时长')
+      },
+      {
+        value: this.durationValue(stats.totalListenDurationMs),
+        unit: this.durationUnit(stats.totalListenDurationMs),
+        label: t('听书时长')
       },
       { value: this.thousands(stats.totalPagesRead), unit: '', label: t('翻页数') },
       { value: `${stats.bookCount}`, unit: '', label: t('读过的书') }
@@ -143,7 +158,7 @@ export struct StatsPage {
       rows.push({
         bookId: head[index].bookId,
         title: '',
-        meta: t(`${F.shortDuration(head[index].durationMs)} · ${head[index].pagesRead} 页 · ${head[index].sessionCount} 次`),
+        meta: `${t('读书')} ${F.shortDuration(head[index].readDurationMs)} · ${t('听书')} ${F.shortDuration(head[index].listenDurationMs)} · ${t(`${head[index].pagesRead} 页`)}`,
         percent: peak > 0 ? Math.round(head[index].durationMs / peak * 100) : 0,
         book: null
       });
@@ -623,7 +638,7 @@ export struct StatsPage {
 
   build() {
     Column() {
-      ScreenHead({ title: t('阅读统计'), sub: t('时长只来自心跳 · 页数只来自翻页'), titleSize: 18 })
+      ScreenHead({ title: t('阅读统计'), sub: t('客户端如实上报 · 读书/听书分开统计'), titleSize: 18 })
 
       Scroll() {
         Column() {
@@ -706,7 +721,7 @@ export struct StatsPage {
               this.syncPanel()
             }
 
-            NoteCard({ text: t('统计只认服务端 reading/stats 的聚合结果；该接口固定返回近 30 天，页面不再提供其它区间。离线产生的会话先落本机队列，联网后按幂等键补报，不会重复计时。同步前会先核对书籍是否仍在兰台，已移除书籍的会话、进度与离线副本直接丢弃。') })
+            NoteCard({ text: t('统计只认服务端 reading/stats 的聚合结果，读书与听书分开统计；该接口固定返回近 30 天，页面不再提供其它区间。读书时长含前台浏览文字与图片，听书时长为 TTS 朗读发声时长。离线产生的会话先落本机队列，联网后按幂等键补报，不会重复计时。同步前会先核对书籍是否仍在兰台，已移除书籍的会话、进度与离线副本直接丢弃。') })
 
             Blank().height(28)
           }

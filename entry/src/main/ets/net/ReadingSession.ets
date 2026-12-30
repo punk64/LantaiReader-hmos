@@ -13,6 +13,8 @@ const FLUSH_BATCH: number = 100;
 const FLUSH_ROUNDS: number = 10;
 const SEAL_GAP_MS: number = 300000;
 const STALE_MS: number = 1800000;
+const MODE_READ: string = 'read';
+const MODE_LISTEN: string = 'listen';
 
 interface HeartbeatBody {
   bookId: string;
@@ -20,11 +22,14 @@ interface HeartbeatBody {
   deviceId: string;
   deviceName: string;
   client: string;
+  mode: string;
+  elapsedMs: number;
 }
 
 interface StopBody {
   bookId: string;
   deviceId: string;
+  mode: string;
 }
 
 interface SyncDevice {
@@ -42,6 +47,7 @@ interface SyncSession {
   lastPage: number;
   pagesRead: number;
   client: string;
+  mode: string;
 }
 
 interface SyncBody {
@@ -62,6 +68,25 @@ export interface SessionFlushReport {
   remaining: number;
 }
 
+class Slot {
+  mode: string;
+  clientId: string = '';
+  bookId: string = '';
+  startedAt: string = '';
+  startPage: number = 0;
+  lastPage: number = 0;
+  activeMs: number = 0;
+  segmentAt: number = 0;
+  hiddenAt: number = 0;
+  timer: number = -1;
+  online: boolean = true;
+  incognito: boolean = false;
+
+  constructor(mode: string) {
+    this.mode = mode;
+  }
+}
+
 function missingBook(status: number): boolean {
   return status === 404 || status === 410;
 }
@@ -70,18 +95,9 @@ export class ReadingSession {
   private session: LantaiSession | null = null;
   private deviceId: string = '';
   private deviceName: string = '';
-  private bookId: string = '';
-  private clientId: string = '';
-  private startedAt: string = '';
-  private startPage: number = 0;
-  private lastPage: number = 0;
-  private activeMs: number = 0;
-  private segmentAt: number = 0;
-  private hiddenAt: number = 0;
-  private timer: number = -1;
-  private online: boolean = true;
   private flushing: boolean = false;
-  private incognito: boolean = false;
+  private readSlot: Slot = new Slot(MODE_READ);
+  private listenSlot: Slot = new Slot(MODE_LISTEN);
 
   attach(session: LantaiSession): void {
     this.session = session;
@@ -99,110 +115,160 @@ export class ReadingSession {
   }
 
   active(): boolean {
-    return this.clientId.length > 0;
+    return this.readSlot.clientId.length > 0 || this.listenSlot.clientId.length > 0;
+  }
+
+  private slotOf(mode: string): Slot {
+    return mode === MODE_LISTEN ? this.listenSlot : this.readSlot;
   }
 
   async start(bookId: string, page: number, incognito: boolean): Promise<void> {
+    await this.startMode(this.readSlot, bookId, page, incognito);
+  }
+
+  async listenStart(bookId: string, incognito: boolean): Promise<void> {
+    await this.startMode(this.listenSlot, bookId, 0, incognito);
+  }
+
+  private async startMode(slot: Slot, bookId: string, page: number, incognito: boolean): Promise<void> {
     if (bookId.length === 0 || this.deviceId.length === 0) {
       return;
     }
-    await this.stop();
-    this.incognito = incognito;
-    const previous: ReadingRow | null = await this.recover(bookId);
+    await this.stopMode(slot);
+    slot.incognito = incognito;
+    const previous: ReadingRow | null = await this.recover(bookId, slot.mode);
     const now: number = Date.now();
     if (previous !== null) {
-      this.clientId = previous.clientId;
-      this.startedAt = previous.startedAt;
-      this.startPage = previous.startPage;
-      this.activeMs = previous.durationMs;
-      this.lastPage = previous.lastPage > page ? previous.lastPage : page;
+      slot.clientId = previous.clientId;
+      slot.startedAt = previous.startedAt;
+      slot.startPage = previous.startPage;
+      slot.activeMs = previous.durationMs;
+      slot.lastPage = previous.lastPage > page ? previous.lastPage : page;
     } else {
-      this.clientId = util.generateRandomUUID(false);
-      this.startedAt = new Date(now).toISOString();
-      this.startPage = page;
-      this.lastPage = page;
-      this.activeMs = 0;
+      slot.clientId = util.generateRandomUUID(false);
+      slot.startedAt = new Date(now).toISOString();
+      slot.startPage = slot.mode === MODE_LISTEN ? 0 : page;
+      slot.lastPage = slot.mode === MODE_LISTEN ? 0 : page;
+      slot.activeMs = 0;
     }
-    this.bookId = bookId;
-    this.segmentAt = now;
-    this.hiddenAt = 0;
-    this.online = true;
-    await this.persist('open');
-    this.beat();
-    this.armTimer();
+    slot.bookId = bookId;
+    slot.segmentAt = slot.mode === MODE_LISTEN ? 0 : now;
+    slot.hiddenAt = 0;
+    slot.online = true;
+    await this.persist(slot, 'open');
+    this.beat(slot);
+    this.armTimer(slot);
   }
 
   track(page: number): void {
-    if (this.clientId.length === 0 || page <= 0) {
+    const slot: Slot = this.readSlot;
+    if (slot.clientId.length === 0 || page <= 0) {
       return;
     }
-    if (page <= this.lastPage) {
+    if (page <= slot.lastPage) {
       return;
     }
-    this.lastPage = page;
-    this.persist('open');
+    slot.lastPage = page;
+    this.persist(slot, 'open');
+  }
+
+  listenAccrue(deltaMs: number): void {
+    const slot: Slot = this.listenSlot;
+    if (slot.clientId.length === 0 || deltaMs <= 0) {
+      return;
+    }
+    slot.activeMs += deltaMs;
+    slot.segmentAt = 0;
+    this.persist(slot, 'open');
   }
 
   async pause(): Promise<void> {
-    if (this.clientId.length === 0) {
+    await this.pauseMode(this.readSlot);
+  }
+
+  private async pauseMode(slot: Slot): Promise<void> {
+    if (slot.clientId.length === 0) {
       return;
     }
-    this.accrue();
-    this.segmentAt = 0;
-    this.disarmTimer();
-    this.hiddenAt = Date.now();
-    await this.persist('open');
-    this.beat();
+    this.accrue(slot);
+    slot.segmentAt = 0;
+    this.disarmTimer(slot);
+    slot.hiddenAt = Date.now();
+    await this.persist(slot, 'open');
+    this.beat(slot);
   }
 
   async resume(): Promise<void> {
-    if (this.clientId.length === 0) {
-      this.hiddenAt = 0;
+    await this.resumeMode(this.readSlot);
+  }
+
+  private async resumeMode(slot: Slot): Promise<void> {
+    if (slot.clientId.length === 0) {
+      slot.hiddenAt = 0;
       return;
     }
     const now: number = Date.now();
-    const away: number = this.hiddenAt > 0 ? now - this.hiddenAt : 0;
+    const away: number = slot.hiddenAt > 0 ? now - slot.hiddenAt : 0;
     if (away > SEAL_GAP_MS) {
-      const bookId: string = this.bookId;
-      const page: number = this.lastPage;
-      this.hiddenAt = 0;
-      await this.stop();
-      await this.start(bookId, page, this.incognito);
+      const bookId: string = slot.bookId;
+      const page: number = slot.lastPage;
+      slot.hiddenAt = 0;
+      await this.stopMode(slot);
+      await this.startMode(slot, bookId, page, slot.incognito);
       return;
     }
-    this.hiddenAt = 0;
-    this.segmentAt = now;
-    this.armTimer();
-    this.beat();
+    slot.hiddenAt = 0;
+    slot.segmentAt = now;
+    this.armTimer(slot);
+    this.beat(slot);
   }
 
   setForeground(value: boolean): void {
     if (value) {
-      this.resume();
+      this.resumeMode(this.readSlot);
       return;
     }
-    this.pause();
+    this.pauseMode(this.readSlot);
   }
 
   async stop(): Promise<void> {
-    if (this.clientId.length === 0) {
+    await this.stopMode(this.readSlot);
+  }
+
+  async listenStop(): Promise<void> {
+    await this.stopMode(this.listenSlot);
+  }
+
+  private async stopMode(slot: Slot): Promise<void> {
+    if (slot.clientId.length === 0) {
       return;
     }
-    this.accrue();
-    this.segmentAt = 0;
-    this.disarmTimer();
-    const id: string = this.clientId;
-    const bookId: string = this.bookId;
+    this.accrue(slot);
+    slot.segmentAt = 0;
+    this.disarmTimer(slot);
+    const id: string = slot.clientId;
+    const bookId: string = slot.bookId;
     const session: LantaiSession | null = this.session;
     let settled: boolean = false;
-    if (this.online && session !== null && session.ready()) {
-      const body: StopBody = { bookId: bookId, deviceId: this.deviceId };
+    if (slot.online && session !== null && session.ready()) {
+      const beatBody: HeartbeatBody = this.heartbeatOf(slot);
       try {
-        const status: number = await session.sendJson('POST', '/api/lantai/v1/reading/stop',
-          JSON.stringify(body), this.incognito);
-        settled = (status >= 200 && status < 300) || missingBook(status);
+        const beatStatus: number = await session.sendJson('POST', '/api/lantai/v1/reading/heartbeat',
+          JSON.stringify(beatBody), slot.incognito);
+        if (missingBook(beatStatus)) {
+          settled = true;
+        }
       } catch (error) {
-        settled = false;
+      }
+      if (!settled) {
+        const body: StopBody = { bookId: bookId, deviceId: this.deviceId, mode: slot.mode };
+        try {
+          const status: number = await session.sendJson('POST', '/api/lantai/v1/reading/stop',
+            JSON.stringify(body), slot.incognito);
+          settled = (status >= 200 && status < 300) || missingBook(status);
+        } catch (error) {
+          settled = false;
+        }
       }
     }
     if (settled) {
@@ -211,19 +277,24 @@ export class ReadingSession {
       } catch (error) {
       }
     } else {
-      await this.persist('pending');
+      await this.persist(slot, 'pending');
     }
-    this.clientId = '';
-    this.bookId = '';
-    this.startedAt = '';
-    this.startPage = 0;
-    this.lastPage = 0;
-    this.activeMs = 0;
-    this.online = true;
-    this.hiddenAt = 0;
+    this.clearSlot(slot);
     if (session !== null && session.ready()) {
       this.flush(session);
     }
+  }
+
+  private clearSlot(slot: Slot): void {
+    slot.clientId = '';
+    slot.bookId = '';
+    slot.startedAt = '';
+    slot.startPage = 0;
+    slot.lastPage = 0;
+    slot.activeMs = 0;
+    slot.segmentAt = 0;
+    slot.hiddenAt = 0;
+    slot.online = true;
   }
 
   async pendingCount(): Promise<number> {
@@ -290,7 +361,8 @@ export class ReadingSession {
         startPage: row.startPage,
         lastPage: row.lastPage,
         pagesRead: row.pagesRead,
-        client: CLIENT
+        client: CLIENT,
+        mode: row.mode.length > 0 ? row.mode : MODE_READ
       });
     }
     const device: SyncDevice = { id: this.deviceId, name: this.deviceName };
@@ -355,28 +427,30 @@ export class ReadingSession {
   }
 
   private async sealStale(): Promise<void> {
-    let row: ReadingRow | null = null;
-    try {
-      row = await offlineDb.openReading();
-    } catch (error) {
-      return;
+    const modes: string[] = [MODE_READ, MODE_LISTEN];
+    for (let index = 0; index < modes.length; index++) {
+      const mode: string = modes[index];
+      const slot: Slot = this.slotOf(mode);
+      let row: ReadingRow | null = null;
+      try {
+        row = await offlineDb.openReading(mode);
+      } catch (error) {
+        continue;
+      }
+      if (row === null || (slot.clientId.length > 0 && row.clientId === slot.clientId)) {
+        continue;
+      }
+      if (Date.now() - row.at < STALE_MS) {
+        continue;
+      }
+      await this.sealRow(row, row.at);
     }
-    if (row === null) {
-      return;
-    }
-    if (this.clientId.length > 0 && row.clientId === this.clientId) {
-      return;
-    }
-    if (Date.now() - row.at < STALE_MS) {
-      return;
-    }
-    await this.sealRow(row, row.at);
   }
 
-  private async recover(bookId: string): Promise<ReadingRow | null> {
+  private async recover(bookId: string, mode: string): Promise<ReadingRow | null> {
     let row: ReadingRow | null = null;
     try {
-      row = await offlineDb.openReading();
+      row = await offlineDb.openReading(mode);
     } catch (error) {
       return null;
     }
@@ -400,6 +474,7 @@ export class ReadingSession {
       startPage: row.startPage,
       lastPage: row.lastPage,
       pagesRead: row.lastPage > row.startPage ? row.lastPage - row.startPage : 0,
+      mode: row.mode.length > 0 ? row.mode : MODE_READ,
       state: 'pending',
       retry: row.retry,
       at: Date.now()
@@ -410,32 +485,33 @@ export class ReadingSession {
     }
   }
 
-  private accrue(): void {
-    if (this.segmentAt <= 0) {
+  private accrue(slot: Slot): void {
+    if (slot.segmentAt <= 0) {
       return;
     }
     const now: number = Date.now();
-    const delta: number = now - this.segmentAt;
+    const delta: number = now - slot.segmentAt;
     if (delta > 0) {
-      this.activeMs += delta;
+      slot.activeMs += delta;
     }
-    this.segmentAt = now;
+    slot.segmentAt = now;
   }
 
-  private async persist(state: string): Promise<void> {
-    if (!offlineDb.ready() || this.clientId.length === 0) {
+  private async persist(slot: Slot, state: string): Promise<void> {
+    if (!offlineDb.ready() || slot.clientId.length === 0) {
       return;
     }
-    const pages: number = this.lastPage > this.startPage ? this.lastPage - this.startPage : 0;
+    const pages: number = slot.mode === MODE_LISTEN ? 0 : (slot.lastPage > slot.startPage ? slot.lastPage - slot.startPage : 0);
     const row: ReadingRow = {
-      clientId: this.clientId,
-      bookId: this.bookId,
-      startedAt: this.startedAt,
+      clientId: slot.clientId,
+      bookId: slot.bookId,
+      startedAt: slot.startedAt,
       endedAt: state === 'open' ? '' : new Date().toISOString(),
-      durationMs: this.activeMs,
-      startPage: this.startPage,
-      lastPage: this.lastPage,
+      durationMs: slot.activeMs,
+      startPage: slot.mode === MODE_LISTEN ? 0 : slot.startPage,
+      lastPage: slot.mode === MODE_LISTEN ? 0 : slot.lastPage,
       pagesRead: pages,
+      mode: slot.mode,
       state: state,
       retry: 0,
       at: Date.now()
@@ -446,74 +522,73 @@ export class ReadingSession {
     }
   }
 
-  private beat(): void {
-    if (this.clientId.length === 0) {
-      return;
-    }
-    this.accrue();
-    this.persist('open');
-    const session: LantaiSession | null = this.session;
-    if (!this.online || session === null || !session.ready()) {
-      this.online = false;
-      return;
-    }
-    const body: HeartbeatBody = {
-      bookId: this.bookId,
-      page: this.lastPage,
+  private heartbeatOf(slot: Slot): HeartbeatBody {
+    return {
+      bookId: slot.bookId,
+      page: slot.mode === MODE_LISTEN ? 0 : slot.lastPage,
       deviceId: this.deviceId,
       deviceName: this.deviceName,
-      client: CLIENT
+      client: CLIENT,
+      mode: slot.mode,
+      elapsedMs: slot.activeMs
     };
-    const id: string = this.clientId;
-    session.sendJson('POST', '/api/lantai/v1/reading/heartbeat', JSON.stringify(body), this.incognito)
+  }
+
+  private beat(slot: Slot): void {
+    if (slot.clientId.length === 0) {
+      return;
+    }
+    this.accrue(slot);
+    this.persist(slot, 'open');
+    const session: LantaiSession | null = this.session;
+    if (!slot.online || session === null || !session.ready()) {
+      slot.online = false;
+      return;
+    }
+    const body: HeartbeatBody = this.heartbeatOf(slot);
+    const id: string = slot.clientId;
+    session.sendJson('POST', '/api/lantai/v1/reading/heartbeat', JSON.stringify(body), slot.incognito)
       .then((status: number) => {
         if (missingBook(status)) {
-          this.discard(id);
+          this.discard(id, slot);
           return;
         }
-        this.online = status >= 200 && status < 300;
+        slot.online = status >= 200 && status < 300;
       })
       .catch((error: Error) => {
-        this.online = false;
+        slot.online = false;
       });
   }
 
-  private async discard(id: string): Promise<void> {
-    if (id.length === 0 || this.clientId !== id) {
+  private async discard(id: string, slot: Slot): Promise<void> {
+    if (id.length === 0 || slot.clientId !== id) {
       return;
     }
-    this.accrue();
-    this.segmentAt = 0;
-    this.disarmTimer();
-    this.clientId = '';
-    this.bookId = '';
-    this.startedAt = '';
-    this.startPage = 0;
-    this.lastPage = 0;
-    this.activeMs = 0;
-    this.online = false;
-    this.hiddenAt = 0;
+    this.accrue(slot);
+    slot.segmentAt = 0;
+    this.disarmTimer(slot);
+    this.clearSlot(slot);
     try {
       await offlineDb.dropReading(id);
     } catch (error) {
     }
   }
 
-  private armTimer(): void {
-    if (this.timer >= 0) {
+  private armTimer(slot: Slot): void {
+    if (slot.timer >= 0) {
       return;
     }
-    this.timer = setInterval(() => {
-      this.beat();
+    slot.timer = setInterval(() => {
+      this.beat(slot);
     }, HEARTBEAT_MS);
   }
 
-  private disarmTimer(): void {
-    if (this.timer < 0) {
+  private disarmTimer(slot: Slot): void {
+    if (slot.timer < 0) {
       return;
     }
-    clearInterval(this.timer);
-    this.timer = -1;
+    clearInterval(slot.timer);
+    slot.timer = -1;
   }
 }
 

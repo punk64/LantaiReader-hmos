@@ -58,6 +58,8 @@ export interface ChapterPage {
 export interface DayStat {
   date: string;
   durationMs: number;
+  readDurationMs: number;
+  listenDurationMs: number;
   pagesRead: number;
   sessionCount: number;
 }
@@ -65,6 +67,8 @@ export interface DayStat {
 export interface BookStat {
   bookId: string;
   durationMs: number;
+  readDurationMs: number;
+  listenDurationMs: number;
   pagesRead: number;
   sessionCount: number;
   lastReadAt: string;
@@ -74,6 +78,8 @@ export interface ReadingStats {
   from: string;
   to: string;
   totalDurationMs: number;
+  totalReadDurationMs: number;
+  totalListenDurationMs: number;
   totalPagesRead: number;
   sessionCount: number;
   bookCount: number;
@@ -513,6 +519,8 @@ export class StatsMapper {
       books.push({
         bookId: J.str(item, 'bookId'),
         durationMs: J.num(item, 'durationMs'),
+        readDurationMs: J.num(item, 'readDurationMs'),
+        listenDurationMs: J.num(item, 'listenDurationMs'),
         pagesRead: J.num(item, 'pagesRead'),
         sessionCount: J.num(item, 'sessionCount'),
         lastReadAt: J.str(item, 'lastReadAt')
@@ -525,6 +533,8 @@ export class StatsMapper {
       days.push({
         date: J.str(item, 'date'),
         durationMs: J.num(item, 'durationMs'),
+        readDurationMs: J.num(item, 'readDurationMs'),
+        listenDurationMs: J.num(item, 'listenDurationMs'),
         pagesRead: J.num(item, 'pagesRead'),
         sessionCount: J.num(item, 'sessionCount')
       });
@@ -533,6 +543,8 @@ export class StatsMapper {
       from: J.str(map, 'from'),
       to: J.str(map, 'to'),
       totalDurationMs: J.num(map, 'totalDurationMs'),
+      totalReadDurationMs: J.num(map, 'totalReadDurationMs'),
+      totalListenDurationMs: J.num(map, 'totalListenDurationMs'),
       totalPagesRead: J.num(map, 'totalPagesRead'),
       sessionCount: J.num(map, 'sessionCount'),
       bookCount: J.num(map, 'bookCount'),

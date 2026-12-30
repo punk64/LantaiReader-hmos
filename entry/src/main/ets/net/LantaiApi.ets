@@ -433,6 +433,9 @@ export class LantaiApi {
     out.push(J.bool(body, 'heartbeat') ? t('阅读会话心跳 · 支持') : t('阅读会话心跳 · 不支持'));
     out.push(J.bool(body, 'offlineSync') ? t('离线会话补报 · 支持') : t('离线会话补报 · 不支持'));
     out.push(t(`阅读接口版本 · ${J.num(body, 'apiVersion')}`));
+    const modes: string[] = J.strList(body, 'modes');
+    out.push(`${t('统计模式')} · ${modes.length > 0 ? modes.join(' / ') : 'read'}`);
+    out.push(`${t('时长来源')} · ${J.str(body, 'durationSource')}`);
     return out;
   }
 
