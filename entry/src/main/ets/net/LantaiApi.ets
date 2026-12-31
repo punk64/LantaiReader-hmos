@@ -8,6 +8,7 @@ import {
   BookMapper,
   BookPage,
   BookQuery,
+  BookReadingStats,
   CatalogFacets,
   ChapterMapper,
   ChapterPage,
@@ -439,10 +440,20 @@ export class LantaiApi {
     return out;
   }
 
-  async readingStats(): Promise<ReadingStats> {
-    const response: SessionResponse = await this.session.fetch('/api/lantai/v1/reading/stats');
+  async readingStats(from: string = '', to: string = ''): Promise<ReadingStats> {
+    const query: string = from.length > 0 && to.length > 0
+      ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+      : '';
+    const response: SessionResponse = await this.session.fetch(`/api/lantai/v1/reading/stats${query}`);
     this.expect(response, t('阅读统计'));
     return StatsMapper.fromDto(J.parse(this.session.decodeText(response.bytes)));
+  }
+
+  async bookReadingStats(id: string): Promise<BookReadingStats> {
+    const response: SessionResponse = await this.session.fetch(
+      `/api/lantai/v1/reading/books/${encodeURIComponent(id)}`);
+    this.expect(response, t('阅读统计'));
+    return StatsMapper.bookFromDto(J.parse(this.session.decodeText(response.bytes)));
   }
 
   async readlistsOfBook(id: string): Promise<ReadListRef[]> {

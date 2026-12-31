@@ -55,23 +55,62 @@ export interface ChapterPage {
   items: ChapterItem[];
 }
 
+export interface HourStat {
+  hour: number;
+  durationMs: number;
+  readDurationMs: number;
+  listenDurationMs: number;
+  days: number;
+  avgDurationMs: number;
+}
+
 export interface DayStat {
   date: string;
   durationMs: number;
   readDurationMs: number;
   listenDurationMs: number;
   pagesRead: number;
+  readPagesRead: number;
+  listenPagesRead: number;
   sessionCount: number;
+  readSessionCount: number;
+  listenSessionCount: number;
 }
 
 export interface BookStat {
   bookId: string;
+  bookName: string;
+  seriesId: string;
+  libraryId: string;
+  pageCount: number;
   durationMs: number;
   readDurationMs: number;
   listenDurationMs: number;
   pagesRead: number;
+  readPagesRead: number;
+  listenPagesRead: number;
   sessionCount: number;
+  readSessionCount: number;
+  listenSessionCount: number;
   lastReadAt: string;
+}
+
+export interface BookReadingStats {
+  bookId: string;
+  bookName: string;
+  from: string;
+  to: string;
+  totalDurationMs: number;
+  readDurationMs: number;
+  listenDurationMs: number;
+  totalPagesRead: number;
+  readPagesRead: number;
+  listenPagesRead: number;
+  sessionCount: number;
+  readSessionCount: number;
+  listenSessionCount: number;
+  lastReadAt: string;
+  days: DayStat[];
 }
 
 export interface ReadingStats {
@@ -81,10 +120,17 @@ export interface ReadingStats {
   totalReadDurationMs: number;
   totalListenDurationMs: number;
   totalPagesRead: number;
+  readPagesRead: number;
+  listenPagesRead: number;
   sessionCount: number;
+  readSessionCount: number;
+  listenSessionCount: number;
   bookCount: number;
+  readBookCount: number;
+  listenBookCount: number;
   books: BookStat[];
   days: DayStat[];
+  hours: HourStat[];
 }
 
 export interface ReadListRef {
@@ -236,6 +282,7 @@ export function emptyQuery(): BookQuery {
 }
 
 export const PROFILE_EPUB: string = 'EPUB';
+export const PROFILE_TXT: string = 'TXT';
 export const PROFILE_DIVINA: string = 'DIVINA';
 export const PROFILE_PDF: string = 'PDF';
 export const PROFILE_IMAGE: string = 'IMAGE';
@@ -336,7 +383,7 @@ export function profileLabel(profile: string, status: string = ''): string {
 }
 
 export function isEbook(profile: string): boolean {
-  return profile === PROFILE_EPUB;
+  return profile === PROFILE_EPUB || profile === PROFILE_TXT;
 }
 
 export class BookMapper {
@@ -511,6 +558,21 @@ export class ChapterMapper {
 }
 
 export class StatsMapper {
+  private static dayOf(item: Record<string, Object>): DayStat {
+    return {
+      date: J.str(item, 'date'),
+      durationMs: J.num(item, 'durationMs'),
+      readDurationMs: J.num(item, 'readDurationMs'),
+      listenDurationMs: J.num(item, 'listenDurationMs'),
+      pagesRead: J.num(item, 'pagesRead'),
+      readPagesRead: J.num(item, 'readPagesRead'),
+      listenPagesRead: J.num(item, 'listenPagesRead'),
+      sessionCount: J.num(item, 'sessionCount'),
+      readSessionCount: J.num(item, 'readSessionCount'),
+      listenSessionCount: J.num(item, 'listenSessionCount')
+    };
+  }
+
   static fromDto(map: Record<string, Object>): ReadingStats {
     const rawBooks: Object[] = J.list(map, 'books');
     const books: BookStat[] = [];
@@ -518,25 +580,38 @@ export class StatsMapper {
       const item: Record<string, Object> = rawBooks[index] as Record<string, Object>;
       books.push({
         bookId: J.str(item, 'bookId'),
+        bookName: J.str(item, 'bookName'),
+        seriesId: J.str(item, 'seriesId'),
+        libraryId: J.str(item, 'libraryId'),
+        pageCount: J.num(item, 'pageCount'),
         durationMs: J.num(item, 'durationMs'),
         readDurationMs: J.num(item, 'readDurationMs'),
         listenDurationMs: J.num(item, 'listenDurationMs'),
         pagesRead: J.num(item, 'pagesRead'),
+        readPagesRead: J.num(item, 'readPagesRead'),
+        listenPagesRead: J.num(item, 'listenPagesRead'),
         sessionCount: J.num(item, 'sessionCount'),
+        readSessionCount: J.num(item, 'readSessionCount'),
+        listenSessionCount: J.num(item, 'listenSessionCount'),
         lastReadAt: J.str(item, 'lastReadAt')
       });
     }
     const rawDays: Object[] = J.list(map, 'days');
     const days: DayStat[] = [];
     for (let index = 0; index < rawDays.length; index++) {
-      const item: Record<string, Object> = rawDays[index] as Record<string, Object>;
-      days.push({
-        date: J.str(item, 'date'),
+      days.push(StatsMapper.dayOf(rawDays[index] as Record<string, Object>));
+    }
+    const rawHours: Object[] = J.list(map, 'hours');
+    const hours: HourStat[] = [];
+    for (let index = 0; index < rawHours.length; index++) {
+      const item: Record<string, Object> = rawHours[index] as Record<string, Object>;
+      hours.push({
+        hour: J.num(item, 'hour'),
         durationMs: J.num(item, 'durationMs'),
         readDurationMs: J.num(item, 'readDurationMs'),
         listenDurationMs: J.num(item, 'listenDurationMs'),
-        pagesRead: J.num(item, 'pagesRead'),
-        sessionCount: J.num(item, 'sessionCount')
+        days: J.num(item, 'days'),
+        avgDurationMs: J.num(item, 'avgDurationMs')
       });
     }
     return {
@@ -546,9 +621,41 @@ export class StatsMapper {
       totalReadDurationMs: J.num(map, 'totalReadDurationMs'),
       totalListenDurationMs: J.num(map, 'totalListenDurationMs'),
       totalPagesRead: J.num(map, 'totalPagesRead'),
+      readPagesRead: J.num(map, 'readPagesRead'),
+      listenPagesRead: J.num(map, 'listenPagesRead'),
       sessionCount: J.num(map, 'sessionCount'),
+      readSessionCount: J.num(map, 'readSessionCount'),
+      listenSessionCount: J.num(map, 'listenSessionCount'),
       bookCount: J.num(map, 'bookCount'),
+      readBookCount: J.num(map, 'readBookCount'),
+      listenBookCount: J.num(map, 'listenBookCount'),
       books: books,
+      days: days,
+      hours: hours
+    };
+  }
+
+  static bookFromDto(map: Record<string, Object>): BookReadingStats {
+    const rawDays: Object[] = J.list(map, 'days');
+    const days: DayStat[] = [];
+    for (let index = 0; index < rawDays.length; index++) {
+      days.push(StatsMapper.dayOf(rawDays[index] as Record<string, Object>));
+    }
+    return {
+      bookId: J.str(map, 'bookId'),
+      bookName: J.str(map, 'bookName'),
+      from: J.str(map, 'from'),
+      to: J.str(map, 'to'),
+      totalDurationMs: J.num(map, 'totalDurationMs'),
+      readDurationMs: J.num(map, 'readDurationMs'),
+      listenDurationMs: J.num(map, 'listenDurationMs'),
+      totalPagesRead: J.num(map, 'totalPagesRead'),
+      readPagesRead: J.num(map, 'readPagesRead'),
+      listenPagesRead: J.num(map, 'listenPagesRead'),
+      sessionCount: J.num(map, 'sessionCount'),
+      readSessionCount: J.num(map, 'readSessionCount'),
+      listenSessionCount: J.num(map, 'listenSessionCount'),
+      lastReadAt: J.str(map, 'lastReadAt'),
       days: days
     };
   }

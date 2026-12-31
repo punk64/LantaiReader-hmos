@@ -24,12 +24,14 @@ interface HeartbeatBody {
   client: string;
   mode: string;
   elapsedMs: number;
+  startedAt: string;
 }
 
 interface StopBody {
   bookId: string;
   deviceId: string;
   mode: string;
+  endedAt: string;
 }
 
 interface SyncDevice {
@@ -48,6 +50,7 @@ interface SyncSession {
   pagesRead: number;
   client: string;
   mode: string;
+  incognito: boolean;
 }
 
 interface SyncBody {
@@ -144,6 +147,7 @@ export class ReadingSession {
       slot.startPage = previous.startPage;
       slot.activeMs = previous.durationMs;
       slot.lastPage = previous.lastPage > page ? previous.lastPage : page;
+      slot.incognito = previous.incognito;
     } else {
       slot.clientId = util.generateRandomUUID(false);
       slot.startedAt = new Date(now).toISOString();
@@ -261,7 +265,12 @@ export class ReadingSession {
       } catch (error) {
       }
       if (!settled) {
-        const body: StopBody = { bookId: bookId, deviceId: this.deviceId, mode: slot.mode };
+        const body: StopBody = {
+          bookId: bookId,
+          deviceId: this.deviceId,
+          mode: slot.mode,
+          endedAt: new Date().toISOString()
+        };
         try {
           const status: number = await session.sendJson('POST', '/api/lantai/v1/reading/stop',
             JSON.stringify(body), slot.incognito);
@@ -362,7 +371,8 @@ export class ReadingSession {
         lastPage: row.lastPage,
         pagesRead: row.pagesRead,
         client: CLIENT,
-        mode: row.mode.length > 0 ? row.mode : MODE_READ
+        mode: row.mode.length > 0 ? row.mode : MODE_READ,
+        incognito: row.incognito
       });
     }
     const device: SyncDevice = { id: this.deviceId, name: this.deviceName };
@@ -477,6 +487,7 @@ export class ReadingSession {
       mode: row.mode.length > 0 ? row.mode : MODE_READ,
       state: 'pending',
       retry: row.retry,
+      incognito: row.incognito,
       at: Date.now()
     };
     try {
@@ -514,6 +525,7 @@ export class ReadingSession {
       mode: slot.mode,
       state: state,
       retry: 0,
+      incognito: slot.incognito,
       at: Date.now()
     };
     try {
@@ -530,7 +542,8 @@ export class ReadingSession {
       deviceName: this.deviceName,
       client: CLIENT,
       mode: slot.mode,
-      elapsedMs: slot.activeMs
+      elapsedMs: slot.activeMs,
+      startedAt: slot.startedAt
     };
   }
 

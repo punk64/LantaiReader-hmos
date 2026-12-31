@@ -102,6 +102,7 @@ function build(): Map<string, string> {
   m.set('离线副本 {0}', 'Offline copies {0}');
   m.set('本机导入 {0}', 'Local imports {0}');
   m.set('缓存上限已设为 {0}', 'Cache limit set to {0}');
+  m.set('{0} 次会话 · {1}-{2}-{3} ~ {4}-{5}-{6}', '{0} sessions · {1}-{2}-{3} ~ {4}-{5}-{6}');
   m.set('{0} ~ {1} · {2} 次会话', '{0} ~ {1} · {2} sessions');
   m.set('{0} 次会话', '{0} sessions');
   m.set('最高 {0} 分钟 · 日均 {1} 分钟', 'Peak {0} min · {1} min/day');

@@ -5,15 +5,14 @@ import { ProgressMarks } from '../common/ProgressMarks';
 import { appStore } from '../model/AppStore';
 import {
   BookItem,
-  BookStat,
+  BookReadingStats,
   ChapterItem,
   DayStat,
   emptyBook,
   isEbook,
   MEDIA_ERROR,
   profileLabel,
-  ReadListRef,
-  ReadingStats
+  ReadListRef
 } from '../model/LantaiModels';
 import { CoverImage } from '../components/CoverImage';
 import { CoverViewer } from '../components/CoverViewer';
@@ -33,21 +32,6 @@ import { LocalLibrary } from '../net/LocalLibrary';
 import { J } from '../common/Json';
 
 import { t, tf } from '../common/I18n';
-function emptyStats(): ReadingStats {
-  return {
-    from: '',
-    to: '',
-    totalDurationMs: 0,
-    totalReadDurationMs: 0,
-    totalListenDurationMs: 0,
-    totalPagesRead: 0,
-    sessionCount: 0,
-    bookCount: 0,
-    books: [],
-    days: []
-  };
-}
-
 function charsLabel(count: number): string {
   if (count <= 0) {
     return '';
@@ -446,8 +430,7 @@ export struct BookDetailPage {
   @State error: string = '';
   @State chapters: ChapterItem[] = [];
   @State chapterTotal: number = 0;
-  @State stats: ReadingStats = emptyStats();
-  @State bookStat: BookStat | null = null;
+  @State bookStat: BookReadingStats | null = null;
   @State readlists: ReadListRef[] = [];
   @State showInfo: boolean = false;
   @State showSummary: boolean = false;
@@ -669,11 +652,8 @@ export struct BookDetailPage {
       this.chapterTotal = 0;
     }
     try {
-      const stats: ReadingStats = await appStore.api.readingStats();
-      this.stats = stats;
-      this.bookStat = this.findStat(stats, id);
+      this.bookStat = await appStore.api.bookReadingStats(id);
     } catch (error) {
-      this.stats = emptyStats();
       this.bookStat = null;
     }
     try {
@@ -712,15 +692,6 @@ export struct BookDetailPage {
         `${completed}`, (error as Error).message);
       promptAction.showToast({ message: t(`操作失败：${(error as Error).message}`) });
     }
-  }
-
-  private findStat(stats: ReadingStats, id: string): BookStat | null {
-    for (let index = 0; index < stats.books.length; index++) {
-      if (stats.books[index].bookId === id) {
-        return stats.books[index];
-      }
-    }
-    return null;
   }
 
   private async cachedOf(id: string): Promise<boolean> {
@@ -855,12 +826,12 @@ export struct BookDetailPage {
   }
 
   private durationValue(): string {
-    const stat: BookStat | null = this.bookStat;
-    return stat === null ? '—' : F.shortDuration(stat.durationMs);
+    const stat: BookReadingStats | null = this.bookStat;
+    return stat === null ? '—' : F.shortDuration(stat.totalDurationMs);
   }
 
   private recentValue(): string {
-    const stat: BookStat | null = this.bookStat;
+    const stat: BookReadingStats | null = this.bookStat;
     if (stat === null || stat.lastReadAt.length === 0) {
       return '—';
     }
@@ -868,12 +839,12 @@ export struct BookDetailPage {
   }
 
   private pagesReadValue(): string {
-    const stat: BookStat | null = this.bookStat;
-    return stat === null ? '—' : `${stat.pagesRead}`;
+    const stat: BookReadingStats | null = this.bookStat;
+    return stat === null ? '—' : `${stat.totalPagesRead}`;
   }
 
   private sessionValue(): string {
-    const stat: BookStat | null = this.bookStat;
+    const stat: BookReadingStats | null = this.bookStat;
     return stat === null ? '—' : `${stat.sessionCount}`;
   }
 
@@ -964,11 +935,17 @@ export struct BookDetailPage {
     this.tocPage = 0;
   }
 
+  private statDays(): DayStat[] {
+    const stat: BookReadingStats | null = this.bookStat;
+    return stat === null ? [] : stat.days;
+  }
+
   private peak(): number {
     let peak: number = 1;
-    for (let index = 0; index < this.stats.days.length; index++) {
-      if (this.stats.days[index].durationMs > peak) {
-        peak = this.stats.days[index].durationMs;
+    const days: DayStat[] = this.statDays();
+    for (let index = 0; index < days.length; index++) {
+      if (days[index].durationMs > peak) {
+        peak = days[index].durationMs;
       }
     }
     return peak;
@@ -1238,13 +1215,13 @@ export struct BookDetailPage {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
 
-        if (this.bookStat !== null && this.stats.days.length > 0) {
+        if (this.statDays().length > 0) {
           Row({ space: 2 }) {
-            ForEach(this.stats.days, (item: DayStat, index: number) => {
+            ForEach(this.statDays(), (item: DayStat, index: number) => {
               Column()
                 .layoutWeight(1)
                 .height(Math.max(3, Math.round(item.durationMs / this.peak() * 20)))
-                .backgroundColor(index === this.stats.days.length - 1 ? C.acc2 : C.acc)
+                .backgroundColor(index === this.statDays().length - 1 ? C.acc2 : C.acc)
                 .borderRadius(1)
             }, (item: DayStat, index: number) => `${index}-${item.date}`)
           }

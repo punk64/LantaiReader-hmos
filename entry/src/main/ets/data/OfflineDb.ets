@@ -54,6 +54,7 @@ const CREATE_READING: string = `CREATE TABLE IF NOT EXISTS READING_SESSION (
   mode TEXT DEFAULT 'read',
   state TEXT,
   retry INTEGER,
+  incognito INTEGER DEFAULT 0,
   at INTEGER,
   PRIMARY KEY (server, client_id)
 )`;
@@ -97,6 +98,7 @@ export interface ReadingRow {
   mode: string;
   state: string;
   retry: number;
+  incognito: boolean;
   at: number;
 }
 
@@ -279,6 +281,9 @@ export class OfflineDb {
     try {
       if (!columns.includes('mode')) {
         await this.store.executeSql("ALTER TABLE READING_SESSION ADD COLUMN mode TEXT DEFAULT 'read'");
+      }
+      if (!columns.includes('incognito')) {
+        await this.store.executeSql('ALTER TABLE READING_SESSION ADD COLUMN incognito INTEGER DEFAULT 0');
       }
     } catch (error) {
     }
@@ -532,6 +537,7 @@ export class OfflineDb {
       'mode': row.mode,
       'state': row.state,
       'retry': row.retry,
+      'incognito': row.incognito ? 1 : 0,
       'at': row.at
     };
     await this.store.insert('READING_SESSION', values, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE);
@@ -773,6 +779,7 @@ export class OfflineDb {
       mode: text(result.getValue(result.getColumnIndex('mode'))),
       state: text(result.getValue(result.getColumnIndex('state'))),
       retry: count(result.getValue(result.getColumnIndex('retry'))),
+      incognito: count(result.getValue(result.getColumnIndex('incognito'))) === 1,
       at: count(result.getValue(result.getColumnIndex('at')))
     };
   }
