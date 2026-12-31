@@ -1,5 +1,7 @@
 # 兰台阅读 · 鸿蒙端
 
+![兰台阅读 · 鸿蒙端](docs/poster-mobile.jpg)
+
 HarmonyOS 原生客户端（`org.lantai.reader`）。当前 **0.4.3**（`versionCode 1000403`）：全部屏建成并接真实服务端数据，EPUB 走 ArkWeb 复用兰台 `ebook.js`，漫画/本机库/离线下载为原生实现。
 
 - 代码 77 个 `.ets` / 约 30,900 行；真机包 11.6 MB（仅 arm64）
